@@ -22,13 +22,14 @@ permissions: {}
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     permissions:
       contents: read
     env:
-      # infernode-os/infernode master, 2026-11-29. Move it when Limbo's
-      # lexer changes and the grammar follows.
-      INFERNODE_REF: ebbfe83c27743a3ea7b6d841b4b058da4175b438
+      # infernode-os/infernode with debugfs(4) and emu -D (#1319). Move it
+      # when Limbo's lexer changes and the grammar follows, or debugfs
+      # does and the debugger follows.
+      INFERNODE_REF: d66ec50207ea3c291b8be5229c926773fe2663e4
       VSCE: '@vscode/vsce@4.1.1'
       OVSX: 'ovsx@1.4.0'
       VSCE_PAT: ${{ secrets.VSCE_PAT }}
@@ -44,13 +45,12 @@ jobs:
         ref: ${{ env.INFERNODE_REF }}
         path: infernode
 
-    - name: Build InferNode's native limbo
+    - name: Build InferNode (headless emu, tools, dis)
       working-directory: infernode
       run: |
-        export ROOT=$PWD
-        ./makemk.sh
-        export PATH=$ROOT/Linux/amd64/bin:$PATH
-        for d in lib9 libbio libmath libmp libsec limbo; do (cd $d && mk install) || exit 1; done
+        ./build-linux-amd64.sh headless
+        # the debugger's tests skip without these; here they must run
+        test -x emu/Linux/o.emu && test -f dis/debugfs.dis
 
     - name: Test
       working-directory: ext

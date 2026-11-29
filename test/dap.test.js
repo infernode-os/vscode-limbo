@@ -162,6 +162,7 @@ test('debugging debug_target.b: breakpoint, stack, variables, steps, threads, ex
 });
 
 test('a build that fails fails the launch, saying where', { skip, timeout: 60000 }, async () => {
+	fs.mkdirSync(path.join(ROOT, 'tmp'), { recursive: true });	// a fresh clone has none
 	const dir = fs.mkdtempSync(path.join(ROOT, 'tmp', 'dapfail-'));
 	try {
 		fs.writeFileSync(path.join(dir, 'mkfile'), '<$ROOT/mkconfig\nTARG=bad.dis\nSYSMODULES=sys.m draw.m\nMODULES=\nDISBIN=' + path.join(dir, 'out') + '\n<$ROOT/mkfiles/mkdis\n');

@@ -213,8 +213,8 @@ INFERNODE=/path/to/infernode npm test
 ```
 
 To try the extension, open this folder in VS Code and press F5. CI
-builds `limbo` from the InferNode commit pinned in
-`.github/workflows/ci.yml`. When Limbo's lexer (`limbo/lex.c`) gains a
+builds the InferNode commit pinned in `.github/workflows/ci.yml`
+(headless) and runs every test against it, the debugger's too. When Limbo's lexer (`limbo/lex.c`) gains a
 keyword or a literal form, update the grammar and move the pin.
 
 ## Notices
