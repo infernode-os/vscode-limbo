@@ -4,3 +4,4 @@ test/**
 CLAUDE.md
 *.vsix
 .gitignore
+examples/**

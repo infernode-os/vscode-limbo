@@ -128,6 +128,9 @@ class Session {
 		if (!this.dis)
 			throw new Error('cannot tell where ' + path.basename(this.program) + ' is installed (no PATH constant, no DISBIN)');
 
+		if (!fs.existsSync(path.join(this.root, 'dis', 'debugfs.dis')))
+			throw new Error('this tree has no debugfs(4) (dis/debugfs.dis): debugging needs an InferNode with it and emu -D; update the tree and build it');
+
 		// an emu of the session's own, serving debugfs on the loopback
 		const secret = crypto.randomBytes(16).toString('hex');
 		const port = await freePort();
@@ -200,16 +203,21 @@ class Session {
 		return p;
 	}
 
+	// A source name from debugfs as a host file: below the root, or the
+	// host's own path for a module compiled from outside it (srcName)
 	hostpath(f) {
 		if (f.startsWith('/n/local/') && process.platform !== 'win32')
 			return f.slice('/n/local'.length);
-		return path.join(this.root, f);
+		const in_ = path.join(this.root, f);
+		if (process.platform !== 'win32' && !fs.existsSync(in_) && fs.existsSync(f))
+			return f;
+		return in_;
 	}
 
 	async do_setBreakpoints(a) {
 		const src = a.source && a.source.path;
 		const want = (a.breakpoints || (a.lines || []).map((line) => ({ line }))).map((b) => b.line);
-		const file = src ? limbo.infernoPath(src, this.root) : null;
+		const file = src ? limbo.srcName(src, this.root) : null;
 		if (!file || !this.c)
 			return { breakpoints: want.map((line) => ({ verified: false, line, message: 'not under ' + this.root })) };
 		const have = this.bps.get(file) || new Map();

@@ -8,6 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const limbo = require('../src/limbo');
 const { Session, quote, display, truthy, hitmet } = require('../src/dap');
 
@@ -301,5 +302,51 @@ test('a crash stops where it broke, with why; continue ends it', { skip: skip ||
 		await c.ev('terminated');
 	} finally {
 		c.s.dispose();
+	}
+});
+
+// A module compiled from outside the tree (an example opened from this
+// repository, say): limbo records its host path, and breakpoints and
+// stack frames are named by it.
+test('debugging a module outside the tree', { skip, timeout: 120000 }, async () => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'limbo-outside-'));
+	const file = path.join(dir, 'outside.b');
+	const disdir = path.join(ROOT, 'dis', 'vscode-limbo-test');
+	fs.writeFileSync(file, [
+		'implement Outside;',
+		'include "sys.m";',
+		'include "draw.m";',
+		'Outside: module',
+		'{',
+		'	PATH: con "/dis/vscode-limbo-test/outside.dis";',
+		'	init: fn(nil: ref Draw->Context, nil: list of string);',
+		'};',
+		'init(nil: ref Draw->Context, nil: list of string)',
+		'{',
+		'	n := 0;',
+		'	for(i := 0; i < 5; i++)',
+		'		n += i;	# line 13',
+		'}',
+		''].join('\n'));
+	const c = client();
+	try {
+		await c.req('initialize', { adapterID: 'limbo', linesStartAt1: true, columnsStartAt1: true });
+		let r = await c.req('launch', { program: file, root: ROOT });
+		assert.ok(r.success, r.message);
+		await c.ev('initialized');
+		r = await c.req('setBreakpoints', { source: { path: file }, breakpoints: [{ line: 13 }] });
+		assert.ok(r.success, r.message);
+		await c.req('configurationDone', {});
+		const st = await c.ev('stopped', (b) => b.reason === 'breakpoint');
+		r = await c.req('stackTrace', { threadId: st.body.threadId });
+		assert.strictEqual(r.body.stackFrames[0].line, 13);
+		assert.strictEqual(r.body.stackFrames[0].source.path, file);
+		await c.req('setBreakpoints', { source: { path: file }, breakpoints: [] });
+		await c.req('continue', { threadId: st.body.threadId });
+		await c.ev('terminated');
+	} finally {
+		await c.req('disconnect', {}).catch(() => {});
+		fs.rmSync(dir, { recursive: true, force: true });
+		fs.rmSync(disdir, { recursive: true, force: true });
 	}
 });

@@ -141,6 +141,18 @@ other variables, `${VAR:a%b=c%d}` substitutions, and `` `{…} ``.
 Recipes may be the host's sh or rc, so in them only mk's variables,
 quoted strings and comments are coloured.
 
+## An example
+
+[`examples/spiro.b`](examples/spiro.b) is a spirograph that draws itself
+in emu's window. Open it with `limbo.root` set to your InferNode tree,
+press ▶ to watch it draw, change `wheel` or `pen` and run it again, or
+set a breakpoint in its loop and press F5: the drawing stops where the
+program does. It needs an emu built with a display (the SDL3 build);
+`limbo.emu.args` can size its window, as `["-c1", "-g800x600"]`.
+
+A file outside the tree builds and debugs as one inside it does; its
+`.dis` goes where its `PATH` constant says, in the tree's `dis/`.
+
 ## What it needs
 
 An InferNode (or Inferno) tree with its native tools built, and for
@@ -152,6 +164,10 @@ platform's build script, then `mk install` in `appl`):
 export ROOT=$PWD PATH=$PWD/$(uname -s | sed s/Darwin/MacOSX/)/$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')/bin:$PATH
 for d in lib9 libbio libmath libmp libsec limbo; do (cd $d && mk install); done
 ```
+
+Debugging needs an InferNode recent enough to have debugfs(4) and
+`emu -D` ([infernode-os/infernode#1319](https://github.com/infernode-os/infernode/pull/1319));
+with an older tree, F5 says so and the rest works.
 
 [QUICKSTART.md](https://github.com/infernode-os/infernode/blob/master/QUICKSTART.md)
 covers the full build. The extension finds the tree as the nearest

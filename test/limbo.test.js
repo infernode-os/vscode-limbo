@@ -331,3 +331,20 @@ test('debugEmuArgs: the session keeps -D -c0 and its own root', () => {
 	assert.deepStrictEqual(limbo.debugEmuArgs(['-r/elsewhere', '', 3, '-s']), ['-s']);
 	assert.deepStrictEqual(limbo.debugEmuArgs(undefined), []);
 });
+
+test('srcName: the source name limbo records, which breakpoints are matched by', () => {
+	assert.strictEqual(limbo.srcName('/t/inf/appl/cmd/cat.b', '/t/inf', 'linux'), '/appl/cmd/cat.b');
+	assert.strictEqual(limbo.srcName('/home/u/ex/spiro.b', '/t/inf', 'linux'), '/home/u/ex/spiro.b');
+	// limbo takes the root off as a string, as its srcpath() does
+	assert.strictEqual(limbo.srcName('/t/inf2/x.b', '/t/inf', 'linux'), '2/x.b');
+	assert.strictEqual(limbo.srcName('/t/inf/a/../b.b', '/t/inf/', 'linux'), '/b.b');
+});
+
+test('examples compile against the tree, warnings and all', { skip }, async () => {
+	const dir = path.join(__dirname, '..', 'examples');
+	for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.b'))) {
+		const file = path.join(dir, f);
+		const r = await limbo.check({ file, text: fs.readFileSync(file, 'utf8'), compiler, root: ROOT });
+		assert.deepStrictEqual(r.diags, [], f);
+	}
+});

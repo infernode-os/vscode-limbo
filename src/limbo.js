@@ -364,7 +364,22 @@ function infernoPath(file, root, platform) {
 	return m ? '/n/local/' + m[1].split('\\').join('/') : null;
 }
 
+// The name a module's .dis and .sbl give its source, which debugfs(4)
+// matches breakpoints against: as limbo's srcpath() makes it, the cleaned
+// path with the root taken off its front where it begins with it (as a
+// string), else the whole host path. On Windows, as infernoPath.
+function srcName(file, root, platform) {
+	platform = platform || process.platform;
+	if (platform === 'win32')
+		return infernoPath(file, root, platform);
+	const abs = path.posix.resolve(file);
+	const r = root ? path.posix.resolve(root) : null;
+	if (r && abs.startsWith(r))
+		return abs.slice(r.length);
+	return abs;
+}
+
 module.exports = {
 	findRoot, findCompiler, looksLikeLimbo, looksLikeInfernoSh, parseLine, parseOutput, columns, check,
-	buildPlan, build, debugEmuArgs, findEmu, disPath, infernoPath, HOSTDIR, ARCHDIR,
+	buildPlan, build, debugEmuArgs, findEmu, disPath, infernoPath, srcName, HOSTDIR, ARCHDIR,
 };
