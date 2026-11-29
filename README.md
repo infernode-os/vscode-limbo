@@ -9,6 +9,8 @@ Inferno shell and `mk`.
 Its source is [infernode-os/vscode-limbo](https://github.com/infernode-os/vscode-limbo).
 Report problems there.
 
+![A Limbo spirograph run from VS Code in InferNode's emu, then stopped at a breakpoint mid-drawing and continued a turn at a time](images/demo.gif)
+
 ## What it does
 
 ### Limbo
