@@ -14,6 +14,16 @@ repository's history starts there.
   (`limbo/lex.c` in InferNode: `keywords[]`, `lexnum`, `escchar`). When the
   lexer changes, change the grammar and move `INFERNODE_REF` in
   `.github/workflows/ci.yml`.
+- `syntaxes/inferno-sh.tmLanguage.json` follows sh(1) and sh-std(1);
+  `syntaxes/mk.tmLanguage.json` follows mk(1). mk recipes are not handed
+  to another shell's grammar (they may be sh or rc, and a multi-line
+  construct of one leaks across lines in the other).
+- Which `.sh` is Inferno's is `looksLikeInfernoSh` in `src/limbo.js`;
+  the test holds every script in the InferNode tree to its `#!` line.
+- Before changing a grammar, run it over the tree with VS Code's own
+  engine (`vscode-textmate` and `vscode-oniguruma`, outside this
+  repository: they are not its dependencies) and check that no file
+  ends inside an open region.
 - No npm dependencies in the extension. A new one is put to the user.
 - Test: `INFERNODE=/path/to/infernode npm test`, with that tree's native
   `limbo` built (`./makemk.sh`, then `mk install` in lib9 libbio libmath

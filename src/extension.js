@@ -48,13 +48,22 @@ function isLimbo(doc) {
 
 // .m is Objective-C, MATLAB and Mathematica too; take a .m file only
 // when its text is Limbo.
+// .m is Objective-C, MATLAB and Mathematica too, and .sh holds the
+// host's scripts as well as Inferno's: take a file only when its text
+// says which it is.
 async function sniff(doc) {
-	if (doc.languageId === 'limbo' || doc.uri.scheme !== 'file')
+	if (doc.uri.scheme !== 'file' || doc.languageId === 'limbo' || doc.languageId === 'inferno-sh')
 		return;
-	if (!/\.[bm]$/.test(doc.fileName))
+	const text = doc.getText();
+	if (/\.[bm]$/.test(doc.fileName)) {
+		if (limbo.looksLikeLimbo(text))
+			await vscode.languages.setTextDocumentLanguage(doc, 'limbo');
 		return;
-	if (limbo.looksLikeLimbo(doc.getText()))
-		await vscode.languages.setTextDocumentLanguage(doc, 'limbo');
+	}
+	const sh = doc.languageId === 'shellscript' || /\.(sh|rc)$/.test(doc.fileName);
+	const plain = doc.languageId === 'plaintext' && !/\.[^\\/]*$/.test(path.basename(doc.fileName));
+	if ((sh || plain) && limbo.looksLikeInfernoSh(text))
+		await vscode.languages.setTextDocumentLanguage(doc, 'inferno-sh');
 }
 
 function publish(source, byTarget) {
@@ -277,7 +286,7 @@ function startInferno(root, first) {
 // setting or $ROOT, else a workspace folder that is one.
 function guessRoot() {
 	const ed = vscode.window.activeTextEditor;
-	const r = ed && ed.document.uri.scheme === 'file' && settings(ed.document).root;
+	const r = ed && ed.document.uri.scheme === 'file' && limbo.findRoot(ed.document.fileName, expand(config(ed.document.uri).get('root'), ed.document.uri), process.env);
 	if (r)
 		return r;
 	const s = limbo.findRoot(null, expand(config().get('root')), process.env);
@@ -300,30 +309,64 @@ async function openInferno() {
 		t.show();
 }
 
-async function run(withArgs) {
-	let args = '';
-	if (withArgs) {
-		args = await vscode.window.showInputBox({ prompt: 'Arguments', value: lastArgs, placeHolder: '-v file ...' });
-		if (args === undefined)
-			return;
+// Type a command at the Inferno terminal, starting emu with it if
+// there is none.
+function runInInferno(root, cmd) {
+	const live = inferno && inferno.exitStatus === undefined;
+	const t = startInferno(root, live ? null : cmd);
+	if (!t)
+		return;
+	t.show(true);
+	if (live)
+		t.sendText(cmd);
+}
+
+async function askArgs() {
+	const args = await vscode.window.showInputBox({ prompt: 'Arguments', value: lastArgs, placeHolder: '-v file ...' });
+	if (args !== undefined)
 		lastArgs = args;
-	}
+	return args;
+}
+
+async function run(withArgs) {
+	const ed = vscode.window.activeTextEditor;
+	if (ed && ed.document.languageId === 'inferno-sh')
+		return runScript(ed.document, withArgs);
+	let args = '';
+	if (withArgs && (args = await askArgs()) === undefined)
+		return;
 	await install((a) => {
 		const dis = limbo.disPath(a.doc.fileName, a.doc.getText());
 		if (!dis) {
 			vscode.window.showWarningMessage('Limbo: built, but cannot tell where ' + path.basename(a.doc.fileName) + ' is installed (no PATH constant, no DISBIN).');
 			return;
 		}
-		const cmd = args ? dis + ' ' + args : dis;
-		const live = inferno && inferno.exitStatus === undefined;
-		const t = startInferno(a.s.root, live ? null : cmd);
-		if (!t)
-			return;
-		t.show(true);
-		if (live)
-			t.sendText(cmd);
+		runInInferno(a.s.root, args ? dis + ' ' + args : dis);
 	});
 }
+
+// An Inferno shell script runs as `sh <its name in Inferno>`, in a shell
+// of its own, so what it binds and defines does not stay in the terminal's.
+async function runScript(doc, withArgs) {
+	let args = '';
+	if (withArgs && (args = await askArgs()) === undefined)
+		return;
+	if (doc.isDirty)
+		await doc.save();
+	const root = guessRoot();
+	if (!root) {
+		vscode.window.showWarningMessage('Limbo: no Inferno root; open your InferNode folder, or set limbo.root.');
+		return;
+	}
+	const name = limbo.infernoPath(doc.fileName, root);
+	if (!name) {
+		vscode.window.showWarningMessage('Limbo: Inferno has no name for ' + doc.fileName + '; move it under ' + root + '.');
+		return;
+	}
+	const q = (w) => /^[A-Za-z0-9_\/.,+-]+$/.test(w) ? w : "'" + w.replace(/'/g, "''") + "'";
+	runInInferno(root, 'sh ' + q(name) + (args ? ' ' + args : ''));
+}
+
 let lastArgs = '';
 
 function activate(context) {

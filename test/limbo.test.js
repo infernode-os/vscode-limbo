@@ -281,3 +281,46 @@ test('build: mk\'s errors resolved to the file', { skip }, async () => {
 		fs.rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+// The Inferno shell and mk.
+
+test('looksLikeInfernoSh: a #! line decides', () => {
+	assert.ok(limbo.looksLikeInfernoSh('#!/dis/sh.dis\necho hi\n'));
+	assert.ok(limbo.looksLikeInfernoSh('#!/dis/sh -n\nif {~ $x y} {echo}\n'));
+	assert.ok(!limbo.looksLikeInfernoSh('#!/bin/sh\nload std\nif {~ $a b} {echo}\n'));
+	assert.ok(!limbo.looksLikeInfernoSh('#!/usr/bin/env bash\necho\n'));
+});
+
+test('looksLikeInfernoSh: without one, by what each shell writes', () => {
+	assert.ok(limbo.looksLikeInfernoSh('# srv\nload std\nfn srv {\n\tif {! ftest -f /net/cs} {ndb/cs}\n}\n'));
+	assert.ok(limbo.looksLikeInfernoSh('for i in $list {\n\techo $i >[2] /dev/null\n}\n'));
+	assert.ok(!limbo.looksLikeInfernoSh('# build\nif [ -x foo ]; then\n\techo $(uname)\nfi\n'));
+	assert.ok(!limbo.looksLikeInfernoSh('# helper\nrun() {\n\tcase $1 in a) ;; esac\n}\n'));
+	assert.ok(!limbo.looksLikeInfernoSh('just some words\n'));
+});
+
+test('looksLikeInfernoSh: every script in the tree as its #! says', { skip: noTree }, () => {
+	const files = require('child_process').execSync('git ls-files "*.sh" lib/sh', { cwd: ROOT }).toString().trim().split('\n');
+	const wrong = [];
+	for (const f of files) {
+		const text = fs.readFileSync(path.join(ROOT, f), 'utf8');
+		const sb = /^#!\s*(\S+)/.exec(text);
+		if (sb && limbo.looksLikeInfernoSh(text) !== /^\/dis\/sh/.test(sb[1]))
+			wrong.push(f);
+	}
+	assert.deepStrictEqual(wrong, []);
+	const inferno = ['lib/sh/srv', 'lib/lucifer/boot.sh', 'tests/brick/tls_client.sh'];
+	const host = ['tests/host/xenith_inside.sh', 'tests/host/lucibridge_approval_test.sh'];
+	for (const f of inferno)
+		assert.ok(limbo.looksLikeInfernoSh(fs.readFileSync(path.join(ROOT, f), 'utf8')), f);
+	for (const f of host)
+		assert.ok(!limbo.looksLikeInfernoSh(fs.readFileSync(path.join(ROOT, f), 'utf8')), f);
+});
+
+test('infernoPath: below the root from /, elsewhere through /n/local', () => {
+	assert.strictEqual(limbo.infernoPath('/r/lib/sh/srv', '/r', 'linux'), '/lib/sh/srv');
+	assert.strictEqual(limbo.infernoPath('/home/u/x.sh', '/r', 'darwin'), '/n/local/home/u/x.sh');
+	assert.strictEqual(limbo.infernoPath('C:\\r\\tests\\a.sh', 'C:\\r', 'win32'), '/tests/a.sh');
+	assert.strictEqual(limbo.infernoPath('C:\\Users\\u\\a.sh', 'C:\\r', 'win32'), '/n/local/Users/u/a.sh');
+	assert.strictEqual(limbo.infernoPath('D:\\a.sh', 'C:\\r', 'win32'), null);
+});

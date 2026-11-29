@@ -1,0 +1,145 @@
+{
+	"$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+	"name": "Inferno shell",
+	"scopeName": "source.inferno-sh",
+	"comment": "The Inferno shell, sh(1), with std's builtins (sh-std(1)). Quoting is rc's: single quotes only, '' inside them for one.",
+	"patterns": [ { "include": "#script" } ],
+	"repository": {
+		"script": {
+			"patterns": [
+				{ "include": "#comment" },
+				{ "include": "#string" },
+				{ "include": "#substitution" },
+				{ "include": "#block" },
+				{ "include": "#fn-def" },
+				{ "include": "#for" },
+				{ "include": "#assignment" },
+				{ "include": "#builtin" },
+				{ "include": "#variable" },
+				{ "include": "#redirection" },
+				{ "include": "#operator" },
+				{ "include": "#list" }
+			]
+		},
+		"comment": {
+			"match": "(#).*$",
+			"name": "comment.line.number-sign.inferno-sh",
+			"captures": { "1": { "name": "punctuation.definition.comment.inferno-sh" } }
+		},
+		"string": {
+			"begin": "'",
+			"end": "'(?!')",
+			"name": "string.quoted.single.inferno-sh",
+			"beginCaptures": { "0": { "name": "punctuation.definition.string.begin.inferno-sh" } },
+			"endCaptures": { "0": { "name": "punctuation.definition.string.end.inferno-sh" } },
+			"patterns": [ { "match": "''", "name": "constant.character.escape.quote.inferno-sh" } ]
+		},
+		"substitution": {
+			"patterns": [
+				{
+					"comment": "${hd ...}, ${tl ...}, ${re ...}: builtin substitutions",
+					"begin": "(\\$\\{)\\s*([^\\s{}'#;&|^$`\"()<>=]+)?",
+					"end": "\\}",
+					"beginCaptures": {
+						"1": { "name": "punctuation.definition.variable.inferno-sh" },
+						"2": { "name": "support.function.builtin.inferno-sh" }
+					},
+					"endCaptures": { "0": { "name": "punctuation.definition.variable.inferno-sh" } },
+					"name": "meta.substitution.builtin.inferno-sh",
+					"patterns": [ { "include": "#script" } ]
+				},
+				{
+					"comment": "`{cmd}, \"{cmd}, <{cmd}, >{cmd}",
+					"begin": "(`|\"|<|>)\\{",
+					"end": "\\}",
+					"beginCaptures": { "0": { "name": "punctuation.definition.substitution.inferno-sh" } },
+					"endCaptures": { "0": { "name": "punctuation.definition.substitution.inferno-sh" } },
+					"name": "meta.substitution.command.inferno-sh",
+					"patterns": [ { "include": "#script" } ]
+				}
+			]
+		},
+		"block": {
+			"begin": "(@)?\\{",
+			"end": "\\}",
+			"beginCaptures": {
+				"0": { "name": "punctuation.section.braces.begin.inferno-sh" },
+				"1": { "name": "keyword.operator.subshell.inferno-sh" }
+			},
+			"endCaptures": { "0": { "name": "punctuation.section.braces.end.inferno-sh" } },
+			"name": "meta.block.inferno-sh",
+			"patterns": [ { "include": "#script" } ]
+		},
+		"fn-def": {
+			"match": "(?:^|(?<=[;&{|]))\\s*(fn|subfn)\\s+([^\\s{}'#;&|^$`\"()<>=]+)",
+			"captures": {
+				"1": { "name": "storage.type.function.inferno-sh" },
+				"2": { "name": "entity.name.function.inferno-sh" }
+			}
+		},
+		"for": {
+			"match": "(?:^|(?<=[;&{|]))\\s*(for)\\s+([^\\s{}'#;&|^$`\"()<>=]+)\\s+(in)\\b",
+			"captures": {
+				"1": { "name": "keyword.control.loop.inferno-sh" },
+				"2": { "name": "variable.other.loop.inferno-sh" },
+				"3": { "name": "keyword.control.loop.inferno-sh" }
+			}
+		},
+		"assignment": {
+			"match": "(?:^|(?<=[;&{|]))\\s*([A-Za-z_*][A-Za-z0-9_*]*)\\s*(:?=)(?!=)",
+			"captures": {
+				"1": { "name": "variable.other.assignment.inferno-sh" },
+				"2": { "name": "keyword.operator.assignment.inferno-sh" }
+			}
+		},
+		"builtin": {
+			"comment": "A command word: sh's own builtins and std's, where a command begins",
+			"patterns": [
+				{
+					"match": "(?:^|(?<=[;&{|]))\\s*(if|while|and|or|no|apply|getlines|rescue|raise|break|continue|for|fn|subfn)(?=[\\s{;]|$)",
+					"captures": { "1": { "name": "keyword.control.inferno-sh" } }
+				},
+				{
+					"match": "(?:^|(?<=[;&{|]))\\s*(load|unload|loaded|run|builtin|whatis|exit|status|pctl|flag|quote|unquote)(?=[\\s{;]|$)",
+					"captures": { "1": { "name": "support.function.builtin.inferno-sh" } }
+				},
+				{
+					"match": "(?:^|(?<=[;&{|]))\\s*(!|~)(?=\\s)",
+					"captures": { "1": { "name": "keyword.operator.logical.inferno-sh" } }
+				}
+			]
+		},
+		"variable": {
+			"patterns": [
+				{
+					"match": "(\\$(?:#|\")?)([A-Za-z0-9_*]+)",
+					"captures": {
+						"1": { "name": "punctuation.definition.variable.inferno-sh" },
+						"2": { "name": "variable.other.inferno-sh" }
+					}
+				},
+				{ "match": "\\$(?:#|\")?(?=\\{|\\()", "name": "punctuation.definition.variable.inferno-sh" }
+			]
+		},
+		"redirection": {
+			"match": ">>|<>|[<>]\\[[0-9]+(?:=[0-9]*)?\\]|\\|\\[[0-9]+(?:=[0-9]+)?\\]|[<>]",
+			"name": "keyword.operator.redirect.inferno-sh"
+		},
+		"operator": {
+			"patterns": [
+				{ "match": "\\|", "name": "keyword.operator.pipe.inferno-sh" },
+				{ "match": "&", "name": "keyword.operator.background.inferno-sh" },
+				{ "match": ";", "name": "punctuation.terminator.statement.inferno-sh" },
+				{ "match": "\\^", "name": "keyword.operator.concatenation.inferno-sh" },
+				{ "match": "@", "name": "keyword.operator.subshell.inferno-sh" }
+			]
+		},
+		"list": {
+			"begin": "\\(",
+			"end": "\\)",
+			"beginCaptures": { "0": { "name": "punctuation.section.parens.begin.inferno-sh" } },
+			"endCaptures": { "0": { "name": "punctuation.section.parens.end.inferno-sh" } },
+			"patterns": [ { "include": "#script" } ]
+		}
+	}
+}

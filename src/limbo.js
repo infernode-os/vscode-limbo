@@ -63,7 +63,31 @@ function looksLikeLimbo(text) {
 		/^\s*[A-Za-z_]\w*\s*:\s*module\b/m.test(head);
 }
 
-const LOCATION = /^(.+?):(\d+)(?: \[ [^\]]* \])?: /;
+// Is this an Inferno shell script? A #! line decides (/dis/sh, or any
+// other interpreter for no). Without one, the tree has both kinds under
+// .sh, so weigh what only rc-style sh writes (load std, braced blocks
+// after if/for/fn, >[2], $#var) against what only a POSIX shell writes
+// (then/fi/done/esac, $(...), [[ ]], ;;).
+function looksLikeInfernoSh(text) {
+	const first = /^#!\s*(\S+)/.exec(text);
+	if (first)
+		return /^\/dis\/sh(\.dis)?$/.test(first[1]);
+	const head = text.slice(0, 16384);
+	const count = (re) => (head.match(re) || []).length;
+	const inferno = count(/^\s*load\s+std\b/gm) * 3 +
+		count(/(?:^|[;{&|])\s*(?:if|while)\s*\{/gm) +
+		count(/(?:^|[;{&|])\s*for\s+\w+\s+in\b[^\n]*\{/gm) +
+		count(/(?:^|[;{&|])\s*(?:fn|subfn)\s+[\w.-]+\s*\{/gm) +
+		count(/[<>]\[\d+(?:=\d*)?\]/g) +
+		count(/\$#\w/g) +
+		count(/\{\s*~\s/g);
+	const posix = count(/(?:^|[;&|\s])(?:then|fi|done|esac|elif)\b/gm) * 2 +
+		count(/\$\(/g) + count(/\[\[/g) + count(/;;/g) +
+		count(/^\s*(?:function\s+)?[\w-]+\s*\(\)\s*\{/gm) * 2;
+	return inferno > 0 && inferno > posix;
+}
+
+const LOCATION =/^(.+?):(\d+)(?: \[ [^\]]* \])?: /;
 const CHAINED = /^([^\s:]+\.[bm]):(\d+)(?: \[ [^\]]* \])?: /;
 
 // One line of the compiler's stderr: "file:line: message",
@@ -301,7 +325,23 @@ function disPath(file, text) {
 	return null;
 }
 
+// A host file's name inside Inferno: below the root it is the same path
+// from /; elsewhere the login profile's /n/local, the host's root (on
+// Windows, C:\ alone). Null when Inferno cannot name it.
+function infernoPath(file, root, platform) {
+	platform = platform || process.platform;
+	const p = platform === 'win32' ? path.win32 : path.posix;
+	const abs = p.resolve(file);
+	const rel = root ? p.relative(p.resolve(root), abs) : '..';
+	if (!rel.startsWith('..') && !p.isAbsolute(rel))
+		return '/' + rel.split(p.sep).join('/');
+	if (platform !== 'win32')
+		return '/n/local' + abs;
+	const m = /^[Cc]:\\(.*)$/.exec(abs);
+	return m ? '/n/local/' + m[1].split('\\').join('/') : null;
+}
+
 module.exports = {
-	findRoot, findCompiler, looksLikeLimbo, parseLine, parseOutput, columns, check,
-	buildPlan, build, findEmu, disPath, HOSTDIR, ARCHDIR,
+	findRoot, findCompiler, looksLikeLimbo, looksLikeInfernoSh, parseLine, parseOutput, columns, check,
+	buildPlan, build, findEmu, disPath, infernoPath, HOSTDIR, ARCHDIR,
 };

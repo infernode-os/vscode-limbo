@@ -1,0 +1,267 @@
+{
+	"$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+	"name": "mk",
+	"scopeName": "source.mk",
+	"comment": "Plan 9's mk, as Inferno builds with it (mk(1)). Recipes are given to a shell (the host's sh, or rc), and are coloured only for mk's variables, quotes and comments, so one shell's syntax is not taken for another's.",
+	"patterns": [
+		{
+			"include": "#comment"
+		},
+		{
+			"include": "#include"
+		},
+		{
+			"include": "#recipe"
+		},
+		{
+			"include": "#assignment"
+		},
+		{
+			"include": "#rule"
+		},
+		{
+			"include": "#value"
+		}
+	],
+	"repository": {
+		"comment": {
+			"match": "(#).*$",
+			"name": "comment.line.number-sign.mk",
+			"captures": {
+				"1": {
+					"name": "punctuation.definition.comment.mk"
+				}
+			}
+		},
+		"include": {
+			"comment": "<file, <|command",
+			"match": "^(<\\|?)\\s*(.*)$",
+			"captures": {
+				"1": {
+					"name": "keyword.control.import.mk"
+				},
+				"2": {
+					"name": "string.unquoted.include.mk",
+					"patterns": [
+						{
+							"include": "#variable"
+						}
+					]
+				}
+			}
+		},
+		"recipe": {
+			"comment": "A line beginning with a blank is a recipe line",
+			"match": "^([ \\t]+)(.*)$",
+			"captures": {
+				"2": {
+					"name": "meta.recipe.mk",
+					"patterns": [
+						{
+							"include": "#recipe-text"
+						}
+					]
+				}
+			}
+		},
+		"assignment": {
+			"comment": "NAME=value, NAME=U=value (attributes)",
+			"begin": "^([A-Za-z_][A-Za-z0-9_]*)\\s*(=)(?:([A-Za-z]*)(=))?",
+			"end": "(?<!\\\\)$",
+			"beginCaptures": {
+				"1": {
+					"name": "variable.other.definition.mk"
+				},
+				"2": {
+					"name": "keyword.operator.assignment.mk"
+				},
+				"3": {
+					"name": "storage.modifier.attribute.mk"
+				},
+				"4": {
+					"name": "keyword.operator.assignment.mk"
+				}
+			},
+			"name": "meta.assignment.mk",
+			"patterns": [
+				{
+					"include": "#value"
+				}
+			]
+		},
+		"rule": {
+			"comment": "targets:attributes: prerequisites",
+			"begin": "^(?=[^\\s#=<][^=]*?:)",
+			"end": "(?<!\\\\)$",
+			"name": "meta.rule.mk",
+			"patterns": [
+				{
+					"match": "\\G([^:#]*?)(:)(?:([A-Za-z]+)(:))?",
+					"captures": {
+						"1": {
+							"name": "entity.name.function.target.mk",
+							"patterns": [
+								{
+									"include": "#variable"
+								},
+								{
+									"include": "#pattern"
+								}
+							]
+						},
+						"2": {
+							"name": "punctuation.separator.key-value.mk"
+						},
+						"3": {
+							"name": "storage.modifier.attribute.mk"
+						},
+						"4": {
+							"name": "punctuation.separator.key-value.mk"
+						}
+					}
+				},
+				{
+					"include": "#value"
+				}
+			]
+		},
+		"value": {
+			"patterns": [
+				{
+					"include": "#comment"
+				},
+				{
+					"include": "#backquote"
+				},
+				{
+					"include": "#variable"
+				},
+				{
+					"include": "#pattern"
+				},
+				{
+					"match": "\\\\$",
+					"name": "constant.character.escape.continuation.mk"
+				}
+			]
+		},
+		"backquote": {
+			"begin": "`\\{",
+			"end": "\\}",
+			"beginCaptures": {
+				"0": {
+					"name": "punctuation.definition.substitution.mk"
+				}
+			},
+			"endCaptures": {
+				"0": {
+					"name": "punctuation.definition.substitution.mk"
+				}
+			},
+			"name": "meta.substitution.command.mk",
+			"patterns": [
+				{
+					"include": "#recipe-text"
+				}
+			]
+		},
+		"variable": {
+			"patterns": [
+				{
+					"comment": "${name:A%B=C%D}",
+					"match": "(\\$\\{)([A-Za-z_][A-Za-z0-9_]*)(:)([^}]*)(\\})",
+					"captures": {
+						"1": {
+							"name": "punctuation.definition.variable.mk"
+						},
+						"2": {
+							"name": "variable.other.mk"
+						},
+						"3": {
+							"name": "punctuation.separator.mk"
+						},
+						"4": {
+							"name": "string.unquoted.substitution.mk"
+						},
+						"5": {
+							"name": "punctuation.definition.variable.mk"
+						}
+					}
+				},
+				{
+					"match": "(\\$\\{)(alltarget|newprereq|newmember|nproc|pid|prereq|stem[0-9]?|target|NPROC|MKFLAGS|MKARGS)(\\})",
+					"captures": {
+						"1": {
+							"name": "punctuation.definition.variable.mk"
+						},
+						"2": {
+							"name": "variable.language.mk"
+						},
+						"3": {
+							"name": "punctuation.definition.variable.mk"
+						}
+					}
+				},
+				{
+					"match": "(\\$\\{)([A-Za-z_][A-Za-z0-9_]*)(\\})",
+					"captures": {
+						"1": {
+							"name": "punctuation.definition.variable.mk"
+						},
+						"2": {
+							"name": "variable.other.mk"
+						},
+						"3": {
+							"name": "punctuation.definition.variable.mk"
+						}
+					}
+				},
+				{
+					"match": "(\\$)(alltarget|newprereq|newmember|nproc|pid|prereq|stem[0-9]?|target|NPROC|MKFLAGS|MKARGS)\\b",
+					"captures": {
+						"1": {
+							"name": "punctuation.definition.variable.mk"
+						},
+						"2": {
+							"name": "variable.language.mk"
+						}
+					}
+				},
+				{
+					"match": "(\\$)([A-Za-z_][A-Za-z0-9_]*)",
+					"captures": {
+						"1": {
+							"name": "punctuation.definition.variable.mk"
+						},
+						"2": {
+							"name": "variable.other.mk"
+						}
+					}
+				}
+			]
+		},
+		"pattern": {
+			"match": "%|&",
+			"name": "keyword.operator.pattern.mk"
+		},
+		"recipe-text": {
+			"patterns": [
+				{
+					"include": "#variable"
+				},
+				{
+					"match": "'[^']*'",
+					"name": "string.quoted.single.mk"
+				},
+				{
+					"match": "\"(?:[^\"\\\\]|\\\\.)*\"",
+					"name": "string.quoted.double.mk"
+				},
+				{
+					"match": "(?:^|(?<=\\s))(#).*$",
+					"name": "comment.line.number-sign.mk"
+				}
+			]
+		}
+	}
+}

@@ -2,6 +2,9 @@
 
 ## 0.1.0
 
+- The Inferno shell: highlighting, scripts told from the host's by their `#!` line or their text, and Run in Inferno for a script.
+- mk: highlighting for mkfiles, mkconfig and `mkfiles/`.
+
 - Run in Inferno: build on the host, then run the module in the tree's emu, in an Inferno terminal in the editor; Open Inferno Terminal, and Inferno in the terminal panel's profiles.
 - Build and Install runs `mk install` in the file's directory, the tree's own build; its errors go to Problems.
 

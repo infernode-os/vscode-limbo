@@ -1,13 +1,17 @@
 # Limbo for VS Code
 
 Support for Limbo®, the programming language of the Inferno® operating
-system and of [InferNode](https://infernode.io), its 64-bit distribution.
+system and of [InferNode](https://infernode.io), its 64-bit distribution,
+and for the two other languages an Inferno tree is written in: the
+Inferno shell and `mk`.
 
 **Made by the InferNode project ([infernode.io](https://infernode.io)).**
 Its source is [infernode-os/vscode-limbo](https://github.com/infernode-os/vscode-limbo).
 Report problems there.
 
 ## What it does
+
+### Limbo
 
 - **Highlighting** for `.b` sources and `.m` module interfaces, covering
   every keyword the native compiler knows, radix constants (`16rFF`),
@@ -20,7 +24,8 @@ Report problems there.
   name they are about. An error in an included file shows up in that
   file and also at the `include` line that pulled it in. Checking never
   writes a `.dis` file where the runtime would load it.
-- **Run in Inferno** (the ▶ button on a `.b` file). It builds on the
+- **Run in Inferno** (the ▶ button on a `.b` file, or an Inferno shell
+  script: see below). It builds on the
   host, then runs the module in the tree's own `emu`, in an **Inferno**
   terminal inside the editor: the `;` prompt with your login profile, as
   from `o.emu -c1 -r$ROOT sh -l`. The first run starts `emu`, and later
@@ -38,6 +43,43 @@ Report problems there.
   example).
 - **Snippets** for a command module, `load`, `alt`, `spawn`, a list
   loop, an exception handler, and a unit test in the `testing.m` style.
+
+### The Inferno shell
+
+sh(1) and std's builtins (sh-std(1)): rc-style quoting (single quotes,
+`''` inside them), braced blocks, `fn` definitions, `for … in`, `$#var`,
+`${hd …}`-style substitutions, `` `{…} ``, `"{…}`, `<{…}` and `>{…}`,
+and redirections such as `>[2]` and `>[2=1]`.
+
+A tree keeps the host's scripts and Inferno's side by side, both as
+`.sh`. A script is taken as Inferno's when:
+
+1. its first line is `#!/dis/sh` (or `#!/dis/sh.dis`); any other `#!`
+   line means it is not;
+2. with no `#!` line, its text reads as Inferno's: `load std`, `if {`,
+   `fn name {`, `>[2]` or `$#x`, more than it reads as POSIX (`then`,
+   `fi`, `done`, `esac`, `$(…)`, `[[`, `;;`).
+
+That covers `.sh` files and files with no suffix (`lib/sh/profile`,
+`lib/sh/srv`). Every script in the InferNode tree comes out as its `#!`
+line says; a script that guesses wrong can be given a `#!` line, or its
+language picked from the status bar.
+
+**Run in Inferno** on a script runs `sh /its/path` at the Inferno
+terminal, in a shell of its own, so what it binds and defines does not
+stay behind. A script under the root has the same path from `/`;
+elsewhere it is reached through `/n/local`, where the login profile
+binds the host's files.
+
+### mk
+
+Plan 9's `mk` (mk(1)) for `mkfile`, `mkconfig`, `mkfile-*` and the
+shared rules in `mkfiles/`: assignments with attributes (`NAME=U=…`),
+`<file` and `<|command` includes, rules with their attributes
+(`all:V:`), `%` and `&` patterns, `$stem`, `$target`, `$prereq` and mk's
+other variables, `${VAR:a%b=c%d}` substitutions, and `` `{…} ``.
+Recipes may be the host's sh or rc, so in them only mk's variables,
+quoted strings and comments are coloured.
 
 ## What it needs
 
@@ -69,6 +111,14 @@ for example `MacOSX/arm64/bin/limbo` or `Linux/amd64/bin/limbo`.
 | `limbo.warnings` | `true` | Report warnings (`limbo -w`). |
 | `limbo.emu.path` | | The emulator. Empty: the tree's own build (`emu/MacOSX/o.emu`, ...). |
 | `limbo.emu.args` | `["-c1"]` | Emulator options before `-r<root> sh -l`. `-c0` interprets. |
+
+## Languages and files
+
+| Language | Files |
+|---|---|
+| Limbo | `.b`; `.m` whose text is Limbo |
+| Inferno shell | `#!/dis/sh` scripts; `.sh` and suffixless files whose text is Inferno's |
+| mk | `mkfile`, `mkconfig`, `mkfile-*`, `mkfile.*`, `mkfiles/mk*` |
 
 ## Coming next
 

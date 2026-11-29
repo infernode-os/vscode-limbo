@@ -1,7 +1,7 @@
 {
 	"name": "limbo",
 	"displayName": "Limbo (InferNode)",
-	"description": "Limbo language support for Inferno® and InferNode: highlighting, errors from the native compiler as you type, and building and running in emu from the editor. From the InferNode project (infernode.io).",
+	"description": "Limbo, the Inferno shell and mk for Inferno® and InferNode: highlighting, errors from the native compiler as you type, and building and running in emu from the editor. From the InferNode project (infernode.io).",
 	"version": "0.1.0",
 	"publisher": "infernode",
 	"author": {
@@ -35,7 +35,9 @@
 		"inferno",
 		"infernode",
 		"plan 9",
-		"dis"
+		"dis",
+		"mk",
+		"rc"
 	],
 	"main": "./src/extension.js",
 	"activationEvents": [
@@ -55,6 +57,32 @@
 				],
 				"firstLine": "^\\s*implement\\s+[A-Za-z_]\\w*\\s*;",
 				"configuration": "./language-configuration.json"
+			},
+			{
+				"id": "inferno-sh",
+				"aliases": [
+					"Inferno shell",
+					"inferno-sh"
+				],
+				"firstLine": "^#!\\s*/dis/sh",
+				"configuration": "./language-configuration-sh.json"
+			},
+			{
+				"id": "mk",
+				"aliases": [
+					"mk",
+					"Plan 9 mk"
+				],
+				"filenames": [
+					"mkfile",
+					"mkconfig"
+				],
+				"filenamePatterns": [
+					"mkfile-*",
+					"mkfile.*",
+					"**/mkfiles/mk*"
+				],
+				"configuration": "./language-configuration-mk.json"
 			}
 		],
 		"grammars": [
@@ -62,6 +90,16 @@
 				"language": "limbo",
 				"scopeName": "source.limbo",
 				"path": "./syntaxes/limbo.tmLanguage.json"
+			},
+			{
+				"language": "inferno-sh",
+				"scopeName": "source.inferno-sh",
+				"path": "./syntaxes/inferno-sh.tmLanguage.json"
+			},
+			{
+				"language": "mk",
+				"scopeName": "source.mk",
+				"path": "./syntaxes/mk.tmLanguage.json"
 			}
 		],
 		"snippets": [
@@ -113,11 +151,11 @@
 				},
 				{
 					"command": "limbo.run",
-					"when": "editorLangId == limbo && resourceExtname == .b"
+					"when": "(editorLangId == limbo && resourceExtname == .b) || editorLangId == inferno-sh"
 				},
 				{
 					"command": "limbo.runWithArgs",
-					"when": "editorLangId == limbo && resourceExtname == .b"
+					"when": "(editorLangId == limbo && resourceExtname == .b) || editorLangId == inferno-sh"
 				},
 				{
 					"command": "limbo.install",
@@ -127,12 +165,12 @@
 			"editor/title/run": [
 				{
 					"command": "limbo.run",
-					"when": "editorLangId == limbo && resourceExtname == .b",
+					"when": "(editorLangId == limbo && resourceExtname == .b) || editorLangId == inferno-sh",
 					"group": "navigation@0"
 				},
 				{
 					"command": "limbo.runWithArgs",
-					"when": "editorLangId == limbo && resourceExtname == .b",
+					"when": "(editorLangId == limbo && resourceExtname == .b) || editorLangId == inferno-sh",
 					"group": "navigation@1"
 				}
 			]

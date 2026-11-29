@@ -55,7 +55,7 @@ jobs:
     - name: Test
       working-directory: ext
       run: |
-        for f in package.json language-configuration.json syntaxes/limbo.tmLanguage.json snippets/limbo.json; do
+        for f in package.json language-configuration*.json syntaxes/*.json snippets/*.json; do
           node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$f" || exit 1
         done
         INFERNODE=$GITHUB_WORKSPACE/infernode node --test test/*.test.js
