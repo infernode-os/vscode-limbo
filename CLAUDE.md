@@ -42,5 +42,12 @@ repository's history starts there.
   libmp libsec limbo).
 - Branding: made by the InferNode project, with Inferno® and Limbo
   credited as in the README's Notices (InferNode's NOTICE and `wm/about`).
-- Release: bump `version` in package.json and CHANGELOG.md, then tag
-  `v<version>`.
+- Release: write the version's `## <version>` section in CHANGELOG.md
+  and merge it; then Actions > Release > Run workflow with the version.
+  It sets package.json's version, commits and tags `v<version>` on main,
+  and calls ci.yml on the tag, which tests, packages and publishes to the
+  Visual Studio Marketplace (`VSCE_PAT`) and Open VSX (`OVSX_PAT`); a
+  release with either secret missing fails rather than skip one. A tag
+  pushed by hand does the same. `canary.yml` tests against InferNode's
+  master nightly and keeps an issue labelled `canary` open while that
+  fails.

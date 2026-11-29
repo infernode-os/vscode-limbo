@@ -1,0 +1,70 @@
+name: Release
+
+# Actions > Release > Run workflow, with the version (0.1.2): the
+# version goes into package.json, is committed and tagged v<version> on
+# main, and ci.yml then builds InferNode, runs every test, packages the
+# tag and publishes it to the Visual Studio Marketplace and Open VSX.
+# CHANGELOG.md must already have a "## <version>" section: a release
+# says what it changes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to release, as 0.1.2
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: main
+    - name: Version, commit and tag
+      id: tag
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::$VERSION is not a version (0.1.2)"; exit 1; }
+        tag="v$VERSION"
+        git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null && { echo "::error::$tag exists already"; exit 1; }
+        grep -q "^## $VERSION\$" CHANGELOG.md || { echo "::error::CHANGELOG.md has no '## $VERSION' section: write what $VERSION changes first"; exit 1; }
+        node -e '
+          const fs = require("fs"), v = process.env.VERSION;
+          const p = JSON.parse(fs.readFileSync("package.json", "utf8"));
+          const [a, b] = [p.version, v].map(x => x.split(".").map(Number));
+          const cmp = (b[0] - a[0]) || (b[1] - a[1]) || (b[2] - a[2]);
+          if (cmp < 0) {
+            console.error(`::error::${v} is before ${p.version}`); process.exit(1);
+          }
+          const s = fs.readFileSync("package.json", "utf8");
+          fs.writeFileSync("package.json", s.replace(/("version":\s*")[^"]*(")/, `$1${v}$2`));
+        '
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git diff --quiet || git commit -qam "Release $VERSION"
+        git tag -a "$tag" -m "Release $VERSION"
+        git push origin HEAD:main "$tag"
+        echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: tag
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.tag.outputs.tag }}
+    secrets: inherit

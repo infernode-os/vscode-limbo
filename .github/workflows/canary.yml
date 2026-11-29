@@ -1,0 +1,51 @@
+name: Canary
+
+# Every night the extension is tested against InferNode's master rather
+# than the commit ci.yml pins, so that a change there that breaks the
+# extension (the lexer, debugfs, emu) is known the next morning, not when
+# a user finds it. A failure opens an issue labelled canary, or adds to
+# the one open; a pass after one closes it.
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  test:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      infernode: master
+
+  report:
+    needs: test
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RESULT: ${{ needs.test.result }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+    - name: Open, add to or close the canary issue
+      run: |
+        open=$(gh issue list --label canary --state open --json number --jq '.[0].number')
+        if [ "$RESULT" = success ]; then
+          [ -z "$open" ] || gh issue close "$open" --comment "Passing again against InferNode's master: $RUN"
+          exit 0
+        fi
+        gh label create canary --color B60205 --description "Fails against InferNode's master" 2>/dev/null || true
+        if [ -n "$open" ]; then
+          gh issue comment "$open" --body "Still failing ($RESULT): $RUN"
+        else
+          gh issue create --label canary --title "Fails against InferNode's master" --body "The nightly test against InferNode's master failed ($RESULT): $RUN
+
+        Something on master changed that this needs to follow, or broke it. When it passes again this closes."
+        fi

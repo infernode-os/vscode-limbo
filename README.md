@@ -268,7 +268,16 @@ INFERNODE=/path/to/infernode npm test
 To try the extension, open this folder in VS Code and press F5. CI
 builds the InferNode commit pinned in `.github/workflows/ci.yml`
 (headless) and runs every test against it, the debugger's too. When Limbo's lexer (`limbo/lex.c`) gains a
-keyword or a literal form, update the grammar and move the pin.
+keyword or a literal form, update the grammar and move the pin. Every
+night CI also runs against InferNode's master, and keeps an issue
+labelled `canary` open while that fails.
+
+To release, add the version's section to CHANGELOG.md (`## 0.1.2`), then
+Actions > Release > Run workflow with the version. It sets the version,
+tags `v0.1.2`, runs every test on the tag and publishes it to the Visual
+Studio Marketplace and Open VSX. The repository's (or organization's)
+secrets `VSCE_PAT` (an Azure DevOps token with Marketplace > Manage) and
+`OVSX_PAT` (an Open VSX token) must be set.
 
 ## Notices
 

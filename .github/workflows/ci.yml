@@ -16,6 +16,18 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+  # release.yml calls this to test, package and publish the tag it made
+  # (a tag pushed by a workflow starts no workflow of its own)
+  workflow_call:
+    inputs:
+      ref:
+        description: The tag to build, v<version>; none for a test alone
+        type: string
+        default: ''
+      infernode:
+        description: The InferNode commit to test against instead of the pin (canary.yml gives master)
+        type: string
+        default: ''
 
 permissions: {}
 
@@ -29,15 +41,18 @@ jobs:
       # infernode-os/infernode with debugfs(4) and emu -D (#1319). Move it
       # when Limbo's lexer changes and the grammar follows, or debugfs
       # does and the debugger follows.
-      INFERNODE_REF: d66ec50207ea3c291b8be5229c926773fe2663e4
+      INFERNODE_REF: ${{ inputs.infernode || 'd66ec50207ea3c291b8be5229c926773fe2663e4' }}
       VSCE: '@vscode/vsce@4.1.1'
       OVSX: 'ovsx@1.4.0'
       VSCE_PAT: ${{ secrets.VSCE_PAT }}
+      # a release: a version tag pushed, or release.yml's call with its tag
+      RELEASE_TAG: ${{ inputs.ref || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
       OVSX_PAT: ${{ secrets.OVSX_PAT }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         path: ext
+        ref: ${{ inputs.ref || github.ref }}
 
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
@@ -61,11 +76,11 @@ jobs:
         INFERNODE=$GITHUB_WORKSPACE/infernode node --test test/*.test.js
 
     - name: Check the tag names the version
-      if: startsWith(github.ref, 'refs/tags/v')
+      if: env.RELEASE_TAG != ''
       working-directory: ext
       run: |
         want="v$(node -p 'require("./package.json").version')"
-        [ "$GITHUB_REF_NAME" = "$want" ] || { echo "::error::tag $GITHUB_REF_NAME, package.json says $want"; exit 1; }
+        [ "$RELEASE_TAG" = "$want" ] || { echo "::error::tag $RELEASE_TAG, package.json says $want"; exit 1; }
 
     - name: Package
       working-directory: ext
@@ -76,13 +91,20 @@ jobs:
         name: limbo-vsix
         path: ext/limbo.vsix
 
+    - name: A release has somewhere to go
+      if: env.RELEASE_TAG != ''
+      run: |
+        # a release with a token missing would be skipped there in silence
+        [ -n "$VSCE_PAT" ] || { echo "::error::no VSCE_PAT secret: $RELEASE_TAG cannot go to the Visual Studio Marketplace"; exit 1; }
+        [ -n "$OVSX_PAT" ] || { echo "::error::no OVSX_PAT secret: $RELEASE_TAG cannot go to Open VSX"; exit 1; }
+
     - name: Publish to the Visual Studio Marketplace
-      if: startsWith(github.ref, 'refs/tags/v') && env.VSCE_PAT != ''
+      if: env.RELEASE_TAG != '' && env.VSCE_PAT != ''
       working-directory: ext
       run: npx --yes "$VSCE" publish --packagePath limbo.vsix
 
     - name: Publish to Open VSX
-      if: startsWith(github.ref, 'refs/tags/v') && env.OVSX_PAT != ''
+      if: env.RELEASE_TAG != '' && env.OVSX_PAT != ''
       working-directory: ext
       run: |
         # the namespace (package.json's publisher) is made once; after
