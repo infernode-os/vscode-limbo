@@ -232,8 +232,10 @@ to VS Code on this machine alone. `boardAuth: false` mounts without
 authentication, for a board started `svc/debug -A` on a network nobody
 else is on.
 
-A board running InferNode's native kernel (a Pi) cannot be debugged yet:
-the kernel has no `-D` (infernode-os/infernode#1322).
+A board running InferNode's native kernel (a Pi) allows debugging when
+its boot command line (`cmdline.txt` on the card) has the word
+`progdebug`, as an emu does when started with `-D`
+(infernode-os/infernode#1322). Without it the board refuses everyone.
 
 ## Developing
 
