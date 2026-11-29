@@ -84,4 +84,9 @@ jobs:
     - name: Publish to Open VSX
       if: startsWith(github.ref, 'refs/tags/v') && env.OVSX_PAT != ''
       working-directory: ext
-      run: npx --yes "$OVSX" publish limbo.vsix
+      run: |
+        # the namespace (package.json's publisher) is made once; after
+        # that ovsx says it exists, which is not a failure
+        ns=$(node -p 'require("./package.json").publisher')
+        npx --yes "$OVSX" create-namespace "$ns" 2>&1 | tee ns.log || grep -qi 'already exists' ns.log || exit 1
+        npx --yes "$OVSX" publish limbo.vsix
