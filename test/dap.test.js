@@ -463,3 +463,69 @@ test('a board must be a dial string', { timeout: 10000 }, async () => {
 	assert.strictEqual(r.success, false);
 	c.s.dispose();
 });
+
+// A board serving its debugger with keys (svc/debug -k), as one does by
+// default: a session mounts it with the key it is given (mount -k); a
+// key from a signer the board does not trust is refused, saying so.
+test('a board with keys: a launch through the right key, refused with another', { skip: boardSkip, timeout: 180000 }, async () => {
+	const cp = require('child_process');
+	const net = require('net');
+	const emu = limbo.findEmu(ROOT, '');
+	const port = await new Promise((resolve) => {
+		const s = net.createServer();
+		s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
+	});
+	const keys = '/tmp/dap-keys.' + port;
+	fs.mkdirSync(path.join(ROOT, keys), { recursive: true });
+	cp.spawnSync(emu, ['-c1', '-r' + ROOT, '/dis/sh.dis', '-c',
+		'load std; user=`{cat /dev/user}; ' +
+		'auth/createsignerkey -f ' + keys + '/signer dap-signer; ' +
+		"auth/mkauthinfo -k 'key=" + keys + "/signer' $user " + keys + '/default; ' +
+		'auth/createsignerkey -f ' + keys + '/othersigner dap-other; ' +
+		"auth/mkauthinfo -k 'key=" + keys + "/othersigner' $user " + keys + '/other'],
+		{ cwd: ROOT, stdio: 'ignore', timeout: 60000 });
+	assert.ok(fs.existsSync(path.join(ROOT, keys, 'default')) && fs.existsSync(path.join(ROOT, keys, 'other')), 'keys made');
+	const addr = 'tcp!127.0.0.1!' + port;
+	const board = cp.spawn(emu, ['-D', '-c0', '-r' + ROOT, '/dis/sh.dis', '-c',
+		"load std; ndb/cs; svc/debug -k " + keys + "/default '" + addr + "'; sleep 600"], { cwd: ROOT, stdio: 'ignore' });
+	try {
+		for (let i = 0; i < 100; i++) {
+			const up = await new Promise((resolve) => {
+				const s = net.connect(port, '127.0.0.1', () => { s.destroy(); resolve(true); });
+				s.on('error', () => resolve(false));
+			});
+			if (up)
+				break;
+			await new Promise((r) => setTimeout(r, 100));
+		}
+		// the right key first: a refused exchange holds a place at listen's
+		// door until its deadline
+		const c = client();
+		try {
+			await c.req('initialize', { adapterID: 'limbo', linesStartAt1: true });
+			let r = await c.req('launch', { program: TARGET, root: ROOT, board: addr, key: keys + '/default' });
+			assert.ok(r.success, r.message);
+			await c.ev('initialized');
+			r = await c.req('setBreakpoints', { source: { path: TARGET }, breakpoints: [{ line: mark('sum') }] });
+			await c.req('configurationDone', {});
+			const st = await c.ev('stopped', (x) => x.reason === 'breakpoint');
+			r = await c.req('stackTrace', { threadId: st.body.threadId });
+			assert.strictEqual(r.body.stackFrames[0].name, 'sum');
+			await c.req('disconnect', {});
+		} finally {
+			c.s.dispose();
+		}
+		const d = client();
+		try {
+			await d.req('initialize', {});
+			const r = await d.req('attach', { root: ROOT, board: addr, key: keys + '/other', pid: 1 });
+			assert.strictEqual(r.success, false);
+			assert.match(r.message, /could not reach the debugger on .*: .*(auth|refused|failed)/i);
+		} finally {
+			d.s.dispose();
+		}
+	} finally {
+		board.kill();
+		fs.rmSync(path.join(ROOT, keys), { recursive: true, force: true });
+	}
+});
