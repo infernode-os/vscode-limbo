@@ -86,6 +86,13 @@ jobs:
       working-directory: ext
       run: npx --yes "$VSCE" package --out limbo.vsix
 
+    - name: The package holds the extension's files and nothing else
+      working-directory: ext
+      run: |
+        # a file committed by mistake would otherwise ship to everyone
+        unzip -Z1 limbo.vsix | grep -vE '^(\[Content_Types\]\.xml|extension\.vsixmanifest|extension/(LICENSE\.txt|changelog\.md|readme\.md|icon\.png|package\.json|language-configuration(-[a-z]+)?\.json|snippets/[a-z-]+\.json|src/[a-z]+\.js|syntaxes/[a-z-]+\.tmLanguage\.json))$' > stray.txt || true
+        if [ -s stray.txt ]; then echo "::error::files in the package that are not the extension's:"; cat stray.txt; exit 1; fi
+
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: limbo-vsix
