@@ -1,6 +1,6 @@
 # Limbo for VS Code
 
-Support for Limbo®, the programming language of the Inferno® operating
+Support for Limbo, the programming language of the Inferno® operating
 system and of [InferNode](https://infernode.io), its 64-bit distribution,
 and for the two other languages an Inferno tree is written in: the
 Inferno shell and `mk`.
