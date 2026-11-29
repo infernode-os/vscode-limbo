@@ -1,7 +1,7 @@
 {
 	"name": "limbo",
 	"displayName": "Limbo (InferNode)",
-	"description": "Limbo, the Inferno shell and mk for Inferno® and InferNode: highlighting, errors from the native compiler as you type, and building and running in emu from the editor. From the InferNode project (infernode.io).",
+	"description": "Limbo, the Inferno shell and mk for Inferno® and InferNode: highlighting, errors from the native compiler as you type, building, running in emu, and debugging with breakpoints, stepping and variables. From the InferNode project (infernode.io).",
 	"version": "0.1.0",
 	"publisher": "infernode",
 	"author": {
@@ -27,6 +27,7 @@
 	},
 	"categories": [
 		"Programming Languages",
+		"Debuggers",
 		"Snippets",
 		"Linters"
 	],
@@ -42,7 +43,9 @@
 	"main": "./src/extension.js",
 	"activationEvents": [
 		"onStartupFinished",
-		"onTerminalProfile:limbo.inferno"
+		"onTerminalProfile:limbo.inferno",
+		"onDebugResolve:limbo",
+		"onDebugInitialConfigurations"
 	],
 	"contributes": {
 		"languages": [
@@ -121,6 +124,12 @@
 				"icon": "$(play)"
 			},
 			{
+				"command": "limbo.debug",
+				"title": "Debug in Inferno",
+				"category": "Limbo",
+				"icon": "$(debug-alt)"
+			},
+			{
 				"command": "limbo.runWithArgs",
 				"title": "Run in Inferno with Arguments…",
 				"category": "Limbo"
@@ -160,6 +169,10 @@
 				{
 					"command": "limbo.install",
 					"when": "editorLangId == limbo && resourceExtname == .b"
+				},
+				{
+					"command": "limbo.debug",
+					"when": "editorLangId == limbo && resourceExtname == .b"
 				}
 			],
 			"editor/title/run": [
@@ -172,6 +185,11 @@
 					"command": "limbo.runWithArgs",
 					"when": "(editorLangId == limbo && resourceExtname == .b) || editorLangId == inferno-sh",
 					"group": "navigation@1"
+				},
+				{
+					"command": "limbo.debug",
+					"when": "editorLangId == limbo && resourceExtname == .b",
+					"group": "navigation@2"
 				}
 			]
 		},
@@ -290,7 +308,73 @@
 					"icon": "vm"
 				}
 			]
-		}
+		},
+		"breakpoints": [
+			{
+				"language": "limbo"
+			}
+		],
+		"debuggers": [
+			{
+				"type": "limbo",
+				"label": "Limbo (InferNode)",
+				"languages": [
+					"limbo"
+				],
+				"configurationAttributes": {
+					"launch": {
+						"required": [
+							"program"
+						],
+						"properties": {
+							"program": {
+								"type": "string",
+								"description": "The .b file to debug. It is built with mk install and its module run.",
+								"default": "${file}"
+							},
+							"args": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"description": "Arguments after the program's name.",
+								"default": []
+							},
+							"stopOnEntry": {
+								"type": "boolean",
+								"description": "Stop before init's first instruction.",
+								"default": false
+							},
+							"root": {
+								"type": "string",
+								"description": "The Inferno root. Empty: limbo.root, $ROOT, or the nearest directory above the program holding module/sys.m."
+							}
+						}
+					}
+				},
+				"initialConfigurations": [
+					{
+						"type": "limbo",
+						"request": "launch",
+						"name": "Debug Limbo file",
+						"program": "${file}"
+					}
+				],
+				"configurationSnippets": [
+					{
+						"label": "Limbo: Debug a file",
+						"description": "Build a .b file and debug it in an emu of its own",
+						"body": {
+							"type": "limbo",
+							"request": "launch",
+							"name": "Debug ${1:program}",
+							"program": "^\"\\${workspaceFolder}/${2:appl/cmd/x.b}\"",
+							"args": []
+						}
+					}
+				]
+			}
+		]
 	},
 	"scripts": {
 		"test": "node --test test/*.test.js"

@@ -8,6 +8,7 @@ const vscode = require('vscode');
 const path = require('path');
 const fs = require('fs');
 const limbo = require('./limbo');
+const dap = require('./dap');
 
 let collection;
 let output;
@@ -369,6 +370,54 @@ async function runScript(doc, withArgs) {
 
 let lastArgs = '';
 
+// The debugger runs in the extension host: src/dap.js, with debugfs(4)
+// in an emu of the session's own on the other side.
+class InlineAdapter {
+	constructor() {
+		this.emitter = new vscode.EventEmitter();
+		this.onDidSendMessage = this.emitter.event;
+		this.session = new dap.Session((m) => this.emitter.fire(m));
+	}
+	handleMessage(m) {
+		if (m.type === 'request')
+			this.session.handle(m);
+	}
+	dispose() {
+		this.session.dispose();
+	}
+}
+
+const debugConfigs = {
+	resolveDebugConfiguration(folder, config) {
+		if (!config.type && !config.request && !config.name) {
+			const ed = vscode.window.activeTextEditor;
+			if (!ed || ed.document.languageId !== 'limbo')
+				return config;
+			config = { type: 'limbo', request: 'launch', name: 'Debug ' + path.basename(ed.document.fileName), program: '${file}' };
+		}
+		return config;
+	},
+	async resolveDebugConfigurationWithSubstitutedVariables(folder, dc) {
+		if (!dc.program) {
+			vscode.window.showWarningMessage('Limbo: no program to debug; open a .b file, or set program in launch.json.');
+			return undefined;
+		}
+		const doc = vscode.workspace.textDocuments.find((d) => path.resolve(d.fileName) === path.resolve(dc.program));
+		if (doc && doc.isDirty)
+			await doc.save();
+		const uri = vscode.Uri.file(dc.program);
+		const c = config(uri);
+		dc.root = dc.root || limbo.findRoot(dc.program, expand(c.get('root'), uri), process.env);
+		if (!dc.root) {
+			vscode.window.showWarningMessage('Limbo: no Inferno root above ' + dc.program + '; set limbo.root.');
+			return undefined;
+		}
+		dc.compiler = limbo.findCompiler(dc.root, expand(c.get('compilerPath'), uri));
+		dc.emu = expand(c.get('emu.path'), uri) || '';
+		return dc;
+	},
+};
+
 function activate(context) {
 	collection = vscode.languages.createDiagnosticCollection('limbo');
 	output = vscode.window.createOutputChannel('Limbo');
@@ -412,6 +461,18 @@ function activate(context) {
 		vscode.commands.registerCommand('limbo.run', () => run(false)),
 		vscode.commands.registerCommand('limbo.runWithArgs', () => run(true)),
 		vscode.commands.registerCommand('limbo.openInferno', openInferno),
+		vscode.debug.registerDebugAdapterDescriptorFactory('limbo', {
+			createDebugAdapterDescriptor: () => new vscode.DebugAdapterInlineImplementation(new InlineAdapter()),
+		}),
+		vscode.debug.registerDebugConfigurationProvider('limbo', debugConfigs),
+		vscode.commands.registerCommand('limbo.debug', () => {
+			const ed = vscode.window.activeTextEditor;
+			if (!ed || ed.document.languageId !== 'limbo')
+				return;
+			vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(ed.document.uri), {
+				type: 'limbo', request: 'launch', name: 'Debug ' + path.basename(ed.document.fileName), program: ed.document.fileName,
+			});
+		}),
 		vscode.window.registerTerminalProfileProvider('limbo.inferno', {
 			provideTerminalProfile() {
 				const root = guessRoot();

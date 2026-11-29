@@ -10,6 +10,13 @@ repository's history starts there.
   `test/limbo.test.js` tests it under plain node. Keep the VS Code API out
   of it.
 - `src/extension.js` is the VS Code half.
+- `src/dap.js` is the debugger: the Debug Adapter Protocol on one side,
+  debugfs(4) on the other, run inside the extension host (no adapter
+  process, no npm package). `src/ninep.js` is a 9P2000 client for it.
+  Neither uses the VS Code API; `test/dap.test.js` drives a real emu
+  (it needs the tree's `emu` and `debugfs` built, and an emu that takes
+  `-D`; it skips otherwise, which in CI it does until `INFERNODE_REF`
+  names an InferNode commit that has them).
 - `syntaxes/limbo.tmLanguage.json` follows the native compiler's lexer
   (`limbo/lex.c` in InferNode: `keywords[]`, `lexnum`, `escchar`). When the
   lexer changes, change the grammar and move `INFERNODE_REF` in

@@ -44,6 +44,48 @@ Report problems there.
 - **Snippets** for a command module, `load`, `alt`, `spawn`, a list
   loop, an exception handler, and a unit test in the `testing.m` style.
 
+### Debugging
+
+Set breakpoints in the gutter of a `.b` file and press **F5** (or
+**Debug in Inferno** beside the ▶ button). No `launch.json` is needed.
+
+1. The program is built with `mk install`, as **Run** builds it.
+2. It runs in an `emu` of its own, started with `-D -c0`. `-D` allows
+   debugging, which InferNode refuses otherwise; `-c0` is the
+   interpreter, as only interpreted code stops at a breakpoint. Your
+   everyday `emu` is not touched.
+3. That `emu` serves debugfs(4) (InferNode's debugger, debug(2), as
+   files) on a loopback port, under a random name that only this
+   editor is told. The editor drives it over 9P.
+
+What you get:
+
+- **Breakpoints** by line. A breakpoint in a module not loaded yet
+  waits, and is marked set once it loads.
+- **Stepping:** step over, into and out, continue, pause and stop.
+- **The call stack**, with each frame's source line.
+- **Variables:** a frame's locals, arguments and module globals.
+  Adts, lists, arrays and channels open up like folders.
+- **Threads:** each Prog a program spawns is a thread, with the same
+  breakpoints. When one stops, the rest stop too, as Go's debugger does
+  with goroutines.
+- **Output:** the program's output in the Debug Console.
+
+A `launch.json` entry takes `program`, `args`, `stopOnEntry` and `root`:
+
+```json
+{
+	"type": "limbo",
+	"request": "launch",
+	"name": "Debug cat",
+	"program": "${workspaceFolder}/appl/cmd/cat.b",
+	"args": ["/lib/sh/profile"]
+}
+```
+
+Debugging needs an InferNode tree whose `emu` takes `-D` and has
+`debugfs` built (`mk install` in `appl`).
+
 ### The Inferno shell
 
 sh(1) and std's builtins (sh-std(1)): rc-style quoting (single quotes,
@@ -122,10 +164,10 @@ for example `MacOSX/arm64/bin/limbo` or `Linux/amd64/bin/limbo`.
 
 ## Coming next
 
-Debugging through `/prog/n/dbgctl` (breakpoints, stepping and
-variables in the editor) is planned. The parts that run inside InferNode will
-live in [infernode-os/infernode](https://github.com/infernode-os/infernode);
-the editor's side lives here.
+Attaching to a program already running, and debugging on another
+machine (a Pi or a Jetson, where a program's devices are), are planned.
+The InferNode side, debugfs(4), already serves both; the editor's side
+lives here.
 
 ## Developing
 
