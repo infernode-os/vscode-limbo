@@ -1,8 +1,8 @@
 {
 	"name": "limbo",
-	"displayName": "Limbo (InferNode)",
+	"displayName": "Limbo Language (Inferno)",
 	"description": "Limbo, the Inferno shell and mk for Inferno® and InferNode: highlighting, errors from the native compiler as you type, building, running in emu, and debugging with breakpoints, stepping and variables. From the InferNode project (infernode.io).",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"publisher": "InferNode",
 	"author": {
 		"name": "The InferNode project",

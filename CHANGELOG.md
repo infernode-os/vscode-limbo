@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- Named "Limbo Language (Inferno)" in the Marketplace, where "Limbo" alone is also themes'; it was "Limbo (InferNode)", which repeated the publisher.
+
 ## 0.1.0
 
 - Debugging on a board: a launch with `board` builds here and debugs there; an `attach` takes Progs running there by pid or module. Through the board's `svc/debug`, mounted with your keys.
