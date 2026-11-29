@@ -1,7 +1,8 @@
 'use strict';
 // Limbo for VS Code, from the InferNode project (https://infernode.io).
 // Checks each Limbo file with the native compiler as it is edited and
-// saved, and compiles a file to the path its module declares.
+// saved; builds on the host with the tree's mk, and runs in the tree's
+// emu, in a terminal of its own.
 
 const vscode = require('vscode');
 const path = require('path');
@@ -159,6 +160,7 @@ async function check(doc) {
 	if (!byTarget.has(doc.uri.toString()))
 		byTarget.set(doc.uri.toString(), []);
 	publish(doc.uri, byTarget);
+	buildDiags.delete(doc.uri);
 }
 
 function schedule(doc, delay) {
@@ -172,41 +174,163 @@ function schedule(doc, delay) {
 	}, delay));
 }
 
-// Compile the file to the path its module's PATH constant names, as
-// tools/compile-limbo.sh does, in a task whose errors land in Problems.
-async function compileInstall() {
-	const ed = vscode.window.activeTextEditor;
-	if (!ed || !isLimbo(ed.document)) {
-		vscode.window.showInformationMessage('Limbo: open a .b file first.');
-		return;
-	}
-	const doc = ed.document;
-	if (doc.isDirty)
-		await doc.save();
-	const s = settings(doc);
-	if (!s.root) {
-		vscode.window.showWarningMessage('Limbo: no Inferno root found; set limbo.root.');
-		return;
-	}
-	const script = path.join(s.root, 'tools', 'compile-limbo.sh');
-	if (!fs.existsSync(script)) {
-		vscode.window.showWarningMessage('Limbo: ' + script + ' not found; this command needs an InferNode tree.');
-		return;
-	}
-	const rel = path.relative(s.root, doc.fileName);
-	const task = new vscode.Task(
-		{ type: 'limbo', command: 'install', file: rel },
+// Build: `mk install` in the file's directory (limbo.buildPlan), on
+// the host, with the tree's native tools, never inside Inferno. Its
+// output goes to a terminal of its own and its errors to Problems.
+let buildDiags;
+
+function buildTask(doc, s, then) {
+	const plan = limbo.buildPlan(doc.fileName, s.root, s.compiler);
+	if (!plan)
+		return null;
+	const write = new vscode.EventEmitter();
+	const close = new vscode.EventEmitter();
+	const exec = new vscode.CustomExecution(async () => ({
+		onDidWrite: write.event,
+		onDidClose: close.event,
+		open: async () => {
+			write.fire('\x1b[2m' + plan.cwd + ': ' + plan.label + '\x1b[0m\r\n');
+			const r = await limbo.build(plan, (t) => write.fire(t.replace(/\r?\n/g, '\r\n')));
+			buildDiags.clear();
+			const by = new Map();
+			for (const d of r.diags) {
+				const sev = d.severity === 'warning' ? vscode.DiagnosticSeverity.Warning : vscode.DiagnosticSeverity.Error;
+				const diag = new vscode.Diagnostic(lineRange(linesOf(d.file), d.line, d.message), d.message, sev);
+				diag.source = 'mk';
+				if (!by.has(d.file))
+					by.set(d.file, []);
+				by.get(d.file).push(diag);
+			}
+			for (const [f, ds] of by)
+				buildDiags.set(vscode.Uri.file(f), ds);
+			if (r.error && r.error.code === 'ENOENT')
+				write.fire('\r\n' + plan.command + ' not found: build the tree\'s native tools (./makemk.sh), or set limbo.compilerPath\r\n');
+			const ok = r.status === 0;
+			write.fire(ok ? '\x1b[32mdone\x1b[0m\r\n' : '\x1b[31mfailed (' + r.status + ')\x1b[0m\r\n');
+			close.fire(r.status === -1 ? 1 : r.status);
+			if (ok && then)
+				then();
+		},
+		close: () => {},
+	}));
+	return new vscode.Task(
+		{ type: 'limbo', command: 'install', file: path.relative(s.root, doc.fileName) },
 		vscode.workspace.getWorkspaceFolder(doc.uri) || vscode.TaskScope.Workspace,
-		'install ' + path.basename(doc.fileName), 'limbo',
-		new vscode.ProcessExecution('bash', [script, rel], { cwd: s.root, env: { ROOT: s.root } }),
-		['$limbo']);
+		plan.label + ' (' + path.basename(plan.cwd) + ')', 'limbo', exec);
+}
+
+async function activeLimbo() {
+	const ed = vscode.window.activeTextEditor;
+	if (!ed || !isLimbo(ed.document) || !/\.b$/.test(ed.document.fileName)) {
+		vscode.window.showInformationMessage('Limbo: open a .b file first.');
+		return null;
+	}
+	if (ed.document.isDirty)
+		await ed.document.save();
+	const s = settings(ed.document);
+	if (!s.root) {
+		vscode.window.showWarningMessage('Limbo: no Inferno root found above this file; set limbo.root.');
+		return null;
+	}
+	return { doc: ed.document, s };
+}
+
+async function install(then) {
+	const a = await activeLimbo();
+	if (!a)
+		return;
+	const task = buildTask(a.doc, a.s, then && (() => then(a)));
+	if (!task) {
+		vscode.window.showWarningMessage('Limbo: no mkfile beside ' + path.basename(a.doc.fileName) + ' and no tools/compile-limbo.sh; nothing knows where it installs.');
+		return;
+	}
 	vscode.tasks.executeTask(task);
 }
+
+// Inferno: the tree's emu in a terminal, `sh -l` at its console. Run
+// builds the file on the host, then types its module's path there.
+let inferno;
+
+// With `first`, emu starts running it (`sh -l -c 'first; sh -i'`): text
+// typed into a terminal while emu is still starting is lost.
+function startInferno(root, first) {
+	if (inferno && inferno.exitStatus === undefined)
+		return inferno;
+	const c = config();
+	const emu = limbo.findEmu(root, expand(c.get('emu.path')));
+	if (!emu) {
+		vscode.window.showWarningMessage('Limbo: no emulator built in ' + root + ' (emu/<host>/o.emu); build it, or set limbo.emu.path.');
+		return null;
+	}
+	const args = (c.get('emu.args') || []).concat(['-r' + root, 'sh', '-l']);
+	if (first)
+		args.push('-c', first + '; sh -i');
+	output.appendLine('starting ' + emu + ' ' + args.join(' '));
+	inferno = vscode.window.createTerminal({
+		name: 'Inferno', shellPath: emu, shellArgs: args, cwd: root,
+		env: { ROOT: root }, iconPath: new vscode.ThemeIcon('vm'),
+	});
+	return inferno;
+}
+
+// The root for the Inferno terminal: the active file's, else the
+// setting or $ROOT, else a workspace folder that is one.
+function guessRoot() {
+	const ed = vscode.window.activeTextEditor;
+	const r = ed && ed.document.uri.scheme === 'file' && settings(ed.document).root;
+	if (r)
+		return r;
+	const s = limbo.findRoot(null, expand(config().get('root')), process.env);
+	if (s)
+		return s;
+	for (const f of vscode.workspace.workspaceFolders || [])
+		if (fs.existsSync(path.join(f.uri.fsPath, 'module', 'sys.m')))
+			return f.uri.fsPath;
+	return null;
+}
+
+async function openInferno() {
+	const root = guessRoot();
+	if (!root) {
+		vscode.window.showWarningMessage('Limbo: no Inferno root; open a file in your InferNode tree, or set limbo.root.');
+		return;
+	}
+	const t = startInferno(root);
+	if (t)
+		t.show();
+}
+
+async function run(withArgs) {
+	let args = '';
+	if (withArgs) {
+		args = await vscode.window.showInputBox({ prompt: 'Arguments', value: lastArgs, placeHolder: '-v file ...' });
+		if (args === undefined)
+			return;
+		lastArgs = args;
+	}
+	await install((a) => {
+		const dis = limbo.disPath(a.doc.fileName, a.doc.getText());
+		if (!dis) {
+			vscode.window.showWarningMessage('Limbo: built, but cannot tell where ' + path.basename(a.doc.fileName) + ' is installed (no PATH constant, no DISBIN).');
+			return;
+		}
+		const cmd = args ? dis + ' ' + args : dis;
+		const live = inferno && inferno.exitStatus === undefined;
+		const t = startInferno(a.s.root, live ? null : cmd);
+		if (!t)
+			return;
+		t.show(true);
+		if (live)
+			t.sendText(cmd);
+	});
+}
+let lastArgs = '';
 
 function activate(context) {
 	collection = vscode.languages.createDiagnosticCollection('limbo');
 	output = vscode.window.createOutputChannel('Limbo');
-	context.subscriptions.push(collection, output);
+	buildDiags = vscode.languages.createDiagnosticCollection('limbo-build');
+	context.subscriptions.push(collection, output, buildDiags);
 
 	const delay = () => config().get('checkDelay');
 	context.subscriptions.push(
@@ -241,7 +365,26 @@ function activate(context) {
 			if (ed)
 				schedule(ed.document, 0);
 		}),
-		vscode.commands.registerCommand('limbo.compileInstall', compileInstall),
+		vscode.commands.registerCommand('limbo.install', () => install(null)),
+		vscode.commands.registerCommand('limbo.run', () => run(false)),
+		vscode.commands.registerCommand('limbo.runWithArgs', () => run(true)),
+		vscode.commands.registerCommand('limbo.openInferno', openInferno),
+		vscode.window.registerTerminalProfileProvider('limbo.inferno', {
+			provideTerminalProfile() {
+				const root = guessRoot();
+				const emu = root && limbo.findEmu(root, expand(config().get('emu.path')));
+				if (!emu)
+					throw new Error('no Inferno root with a built emu; set limbo.root or limbo.emu.path');
+				return new vscode.TerminalProfile({
+					name: 'Inferno', shellPath: emu, cwd: root, env: { ROOT: root },
+					shellArgs: (config().get('emu.args') || []).concat(['-r' + root, 'sh', '-l']),
+				});
+			},
+		}),
+		vscode.window.onDidCloseTerminal((t) => {
+			if (t === inferno)
+				inferno = null;
+		}),
 		vscode.commands.registerCommand('limbo.showOutput', () => output.show()),
 	);
 

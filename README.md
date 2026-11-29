@@ -20,10 +20,20 @@ Report problems there.
   name they are about. An error in an included file shows up in that
   file and also at the `include` line that pulled it in. Checking never
   writes a `.dis` file where the runtime would load it.
-- **Compile and install** (`Limbo: Compile and Install to Module Path`)
-  runs `tools/compile-limbo.sh`. It compiles the file to the path its
-  module's `PATH` constant names, so `emu` loads the new code. Errors go
-  to Problems.
+- **Run in Inferno** (the ▶ button on a `.b` file). It builds on the
+  host, then runs the module in the tree's own `emu`, in an **Inferno**
+  terminal inside the editor: the `;` prompt with your login profile, as
+  from `o.emu -c1 -r$ROOT sh -l`. The first run starts `emu`, and later
+  runs reuse it, picking up the rebuilt module without a restart.
+  **Run in Inferno with Arguments…** asks for the arguments, and
+  **Open Inferno Terminal** (also under the terminal panel's **+**)
+  opens one without running anything. Ctrl-C at the terminal exits
+  `emu`.
+- **Build and Install** runs `mk install` in the file's directory: the
+  tree's own build, with its native tools on the host, as CLAUDE.md
+  says. It compiles only what is stale and installs each `.dis` where
+  the runtime loads it. Errors go to Problems. With no mkfile it uses
+  `tools/compile-limbo.sh`.
 - **A `$limbo` problem matcher** for your own tasks (`mk install`, for
   example).
 - **Snippets** for a command module, `load`, `alt`, `spawn`, a list
@@ -31,7 +41,9 @@ Report problems there.
 
 ## What it needs
 
-An InferNode (or Inferno) tree with its native tools built:
+An InferNode (or Inferno) tree with its native tools built, and for
+running, its emulator and runtime (`./build-macos-sdl3.sh` or your
+platform's build script, then `mk install` in `appl`):
 
 ```sh
 ./makemk.sh
@@ -55,11 +67,13 @@ for example `MacOSX/arm64/bin/limbo` or `Linux/amd64/bin/limbo`.
 | `limbo.check` | `onType` | `onType`, `onSave` or `off`. |
 | `limbo.checkDelay` | `500` | Milliseconds after typing stops before a check. |
 | `limbo.warnings` | `true` | Report warnings (`limbo -w`). |
+| `limbo.emu.path` | | The emulator. Empty: the tree's own build (`emu/MacOSX/o.emu`, ...). |
+| `limbo.emu.args` | `["-c1"]` | Emulator options before `-r<root> sh -l`. `-c0` interprets. |
 
 ## Coming next
 
-Running and testing against a live `emu`, and debugging through
-`/prog/n/dbgctl`, are planned. The parts that run inside InferNode will
+Debugging through `/prog/n/dbgctl` (breakpoints, stepping and
+variables in the editor) is planned. The parts that run inside InferNode will
 live in [infernode-os/infernode](https://github.com/infernode-os/infernode);
 the editor's side lives here.
 

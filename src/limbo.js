@@ -202,7 +202,106 @@ function check(opts) {
 	});
 }
 
+// How to build and install the file's module where the runtime loads
+// it: `mk install` in its directory, as the tree is built (CLAUDE.md).
+// mkfiles/mkdis compiles only what is stale and copies each .dis to the
+// mkfile's DISBIN. With no mkfile, tools/compile-limbo.sh, which reads
+// the install path from the module's PATH constant. Null when neither.
+function buildPlan(file, root, compiler, platform) {
+	platform = platform || process.platform;
+	const dir = path.dirname(path.resolve(file));
+	const bin = path.isAbsolute(compiler) ? path.dirname(compiler) : null;
+	const env = Object.assign({}, process.env, { ROOT: root });
+	if (bin)
+		env.PATH = bin + path.delimiter + (process.env.PATH || '');
+	if (fs.existsSync(path.join(dir, 'mkfile'))) {
+		const mk = bin ? path.join(bin, platform === 'win32' ? 'mk.exe' : 'mk') : 'mk';
+		return { command: mk, args: ['install'], cwd: dir, env, label: 'mk install' };
+	}
+	const script = path.join(root, 'tools', 'compile-limbo.sh');
+	if (platform !== 'win32' && fs.existsSync(script))
+		return { command: 'bash', args: [script, path.relative(root, file)], cwd: root, env, label: 'compile-limbo.sh' };
+	return null;
+}
+
+// Run a plan, passing its output on as it comes. Resolves with its exit
+// status, its whole output, and the compiler's diagnostics in it, each
+// file resolved against the directory it ran in.
+function build(plan, onData) {
+	return new Promise((resolve) => {
+		let out = '';
+		let child;
+		try {
+			child = cp.spawn(plan.command, plan.args, { cwd: plan.cwd, env: plan.env, windowsHide: true });
+		} catch (e) {
+			resolve({ status: -1, output: String(e), diags: [], error: e });
+			return;
+		}
+		const take = (b) => {
+			const s = String(b);
+			out += s;
+			if (onData)
+				onData(s);
+		};
+		child.stdout.on('data', take);
+		child.stderr.on('data', take);
+		child.on('error', (e) => {
+			resolve({ status: -1, output: out + String(e), diags: [], error: e });
+		});
+		child.on('close', (code) => {
+			const diags = parseOutput(out).diags.map((d) => {
+				d.file = path.resolve(plan.cwd, d.file);
+				d.chain = d.chain.map((c) => ({ file: path.resolve(plan.cwd, c.file), line: c.line }));
+				return d;
+			});
+			resolve({ status: code, output: out, diags });
+		});
+	});
+}
+
+// The emulator the tree built for this host: emu/<host>/o.emu.
+function findEmu(root, setting, platform) {
+	if (setting)
+		return setting;
+	platform = platform || process.platform;
+	if (!root || !HOSTDIR[platform])
+		return null;
+	const p = path.join(root, 'emu', HOSTDIR[platform], platform === 'win32' ? 'o.emu.exe' : 'o.emu');
+	return fs.existsSync(p) ? p : null;
+}
+
+// Where, in the Inferno name space, the file's module is installed: its
+// module's PATH constant ("/dis/acme.dis"), found in the file or a .m
+// beside it; else the mkfile's DISBIN ($ROOT/dis/...) and the file's
+// name. Null when neither says.
+function disPath(file, text) {
+	const impl = /^\s*implement\s+([A-Za-z_]\w*)\s*;/m.exec(text);
+	const dir = path.dirname(path.resolve(file));
+	if (impl) {
+		const decl = new RegExp('(^|\\n)\\s*' + impl[1] + '\\s*:\\s*module\\s*\\{([\\s\\S]*?)\\n\\s*\\}');
+		const texts = [text];
+		try {
+			for (const f of fs.readdirSync(dir))
+				if (f.endsWith('.m'))
+					texts.push(fs.readFileSync(path.join(dir, f), 'utf8'));
+		} catch (e) { /* no directory to read */ }
+		for (const t of texts) {
+			const m = decl.exec(t);
+			const p = m && /\bPATH\s*:\s*con\s*"([^"]+\.dis)"/.exec(m[2]);
+			if (p && p[1].startsWith('/'))
+				return p[1];
+		}
+	}
+	try {
+		const mk = fs.readFileSync(path.join(dir, 'mkfile'), 'utf8');
+		const m = /^DISBIN\s*=\s*\$ROOT(\/\S*)?\s*$/m.exec(mk);
+		if (m)
+			return path.posix.join(m[1] || '/', path.basename(file).replace(/\.b$/, '.dis'));
+	} catch (e) { /* no mkfile */ }
+	return null;
+}
+
 module.exports = {
 	findRoot, findCompiler, looksLikeLimbo, parseLine, parseOutput, columns, check,
-	HOSTDIR, ARCHDIR,
+	buildPlan, build, findEmu, disPath, HOSTDIR, ARCHDIR,
 };

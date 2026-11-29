@@ -1,7 +1,7 @@
 {
 	"name": "limbo",
 	"displayName": "Limbo (InferNode)",
-	"description": "Limbo language support for Inferno® and InferNode: highlighting, snippets, and errors from the native compiler as you type. From the InferNode project (infernode.io).",
+	"description": "Limbo language support for Inferno® and InferNode: highlighting, errors from the native compiler as you type, and building and running in emu from the editor. From the InferNode project (infernode.io).",
 	"version": "0.1.0",
 	"publisher": "infernode",
 	"author": {
@@ -39,7 +39,8 @@
 	],
 	"main": "./src/extension.js",
 	"activationEvents": [
-		"onStartupFinished"
+		"onStartupFinished",
+		"onTerminalProfile:limbo.inferno"
 	],
 	"contributes": {
 		"languages": [
@@ -76,9 +77,27 @@
 				"category": "Limbo"
 			},
 			{
-				"command": "limbo.compileInstall",
-				"title": "Compile and Install to Module Path",
+				"command": "limbo.run",
+				"title": "Run in Inferno",
+				"category": "Limbo",
+				"icon": "$(play)"
+			},
+			{
+				"command": "limbo.runWithArgs",
+				"title": "Run in Inferno with Arguments…",
 				"category": "Limbo"
+			},
+			{
+				"command": "limbo.install",
+				"title": "Build and Install (mk install)",
+				"category": "Limbo",
+				"icon": "$(tools)"
+			},
+			{
+				"command": "limbo.openInferno",
+				"title": "Open Inferno Terminal",
+				"category": "Limbo",
+				"icon": "$(vm)"
 			},
 			{
 				"command": "limbo.showOutput",
@@ -93,8 +112,28 @@
 					"when": "editorLangId == limbo"
 				},
 				{
-					"command": "limbo.compileInstall",
+					"command": "limbo.run",
 					"when": "editorLangId == limbo && resourceExtname == .b"
+				},
+				{
+					"command": "limbo.runWithArgs",
+					"when": "editorLangId == limbo && resourceExtname == .b"
+				},
+				{
+					"command": "limbo.install",
+					"when": "editorLangId == limbo && resourceExtname == .b"
+				}
+			],
+			"editor/title/run": [
+				{
+					"command": "limbo.run",
+					"when": "editorLangId == limbo && resourceExtname == .b",
+					"group": "navigation@0"
+				},
+				{
+					"command": "limbo.runWithArgs",
+					"when": "editorLangId == limbo && resourceExtname == .b",
+					"group": "navigation@1"
 				}
 			]
 		},
@@ -186,8 +225,33 @@
 					"default": true,
 					"scope": "resource",
 					"markdownDescription": "Report the compiler's warnings (`limbo -w`)."
+				},
+				"limbo.emu.path": {
+					"type": "string",
+					"default": "",
+					"scope": "machine-overridable",
+					"markdownDescription": "The emulator the Inferno terminal runs. Empty: the tree's own build for this host (`emu/MacOSX/o.emu`, `emu/Linux/o.emu`, `emu/Nt/o.emu.exe`)."
+				},
+				"limbo.emu.args": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					},
+					"default": [
+						"-c1"
+					],
+					"markdownDescription": "Options for the emulator, before `-r<root> sh -l`. `-c1` compiles with the JIT, `-c0` interprets."
 				}
 			}
+		},
+		"terminal": {
+			"profiles": [
+				{
+					"id": "limbo.inferno",
+					"title": "Inferno",
+					"icon": "vm"
+				}
+			]
 		}
 	},
 	"scripts": {

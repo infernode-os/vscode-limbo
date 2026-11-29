@@ -188,3 +188,96 @@ test('check: no compiler is said, not thrown', async () => {
 	const r = await limbo.check({ file: path.join(os.tmpdir(), 'x.b'), text: GOOD, compiler: '/nonexistent/limbo', root: ROOT });
 	assert.strictEqual(r.missing, true);
 });
+
+// Building and running.
+
+test('disPath: a PATH constant in a .m beside the file (acme)', { skip: noTree }, () => {
+	const f = path.join(ROOT, 'appl', 'acme', 'acme.b');
+	assert.strictEqual(limbo.disPath(f, fs.readFileSync(f, 'utf8')), '/dis/acme.dis');
+});
+
+test('disPath: the mkfile\'s DISBIN when the module has no PATH', { skip: noTree }, () => {
+	const f = path.join(ROOT, 'appl', 'cmd', 'cat.b');
+	assert.strictEqual(limbo.disPath(f, fs.readFileSync(f, 'utf8')), '/dis/cat.dis');
+	const t = path.join(ROOT, 'tests', 'example_test.b');
+	assert.strictEqual(limbo.disPath(t, fs.readFileSync(t, 'utf8')), '/dis/tests/example_test.dis');
+});
+
+test('disPath: a PATH in the file itself; nothing to go on', () => {
+	const dir = scratch();
+	try {
+		const f = path.join(dir, 'w.b');
+		assert.strictEqual(limbo.disPath(f, 'implement W;\nW: module\n{\n\tPATH: con "/dis/x/w.dis";\n};\n'), '/dis/x/w.dis');
+		assert.strictEqual(limbo.disPath(f, 'implement W;\nW: module { init: fn(); };\n'), null);
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('buildPlan: mk install beside a mkfile, else compile-limbo.sh', { skip: noTree }, () => {
+	const p = limbo.buildPlan(path.join(ROOT, 'appl', 'acme', 'acme.b'), ROOT, '/x/bin/limbo', 'darwin');
+	assert.strictEqual(p.command, '/x/bin/mk');
+	assert.deepStrictEqual(p.args, ['install']);
+	assert.strictEqual(p.cwd, path.join(ROOT, 'appl', 'acme'));
+	assert.strictEqual(p.env.ROOT, ROOT);
+	assert.ok(p.env.PATH.startsWith('/x/bin' + path.delimiter));
+	const dir = scratch();
+	try {
+		const q = limbo.buildPlan(path.join(dir, 'y.b'), ROOT, 'limbo', 'linux');
+		assert.strictEqual(q.command, 'bash');
+		assert.strictEqual(q.args[0], path.join(ROOT, 'tools', 'compile-limbo.sh'));
+		assert.strictEqual(limbo.buildPlan(path.join(dir, 'y.b'), dir, 'limbo', 'linux'), null);
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('findEmu: the tree\'s emu for this host, or none', () => {
+	const dir = scratch();
+	try {
+		assert.strictEqual(limbo.findEmu(dir, '', 'darwin'), null);
+		fs.mkdirSync(path.join(dir, 'emu', 'MacOSX'), { recursive: true });
+		fs.writeFileSync(path.join(dir, 'emu', 'MacOSX', 'o.emu'), '');
+		assert.strictEqual(limbo.findEmu(dir, '', 'darwin'), path.join(dir, 'emu', 'MacOSX', 'o.emu'));
+		assert.strictEqual(limbo.findEmu(dir, '/opt/emu', 'darwin'), '/opt/emu');
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+// mk in a directory of its own, installing into it, with the tree's rules.
+function mkdir(src) {
+	const dir = scratch();
+	fs.writeFileSync(path.join(dir, 'mkfile'), '<$ROOT/mkconfig\nTARG=hello.dis\nSYSMODULES=sys.m draw.m\nMODULES=\nDISBIN=' + path.join(dir, 'out') + '\n<$ROOT/mkfiles/mkdis\n');
+	fs.writeFileSync(path.join(dir, 'hello.b'), src);
+	return dir;
+}
+
+test('build: mk install with the tree\'s rules, installed and nothing to say', { skip }, async () => {
+	const dir = mkdir(GOOD);
+	try {
+		const plan = limbo.buildPlan(path.join(dir, 'hello.b'), ROOT, compiler);
+		let seen = '';
+		const r = await limbo.build(plan, (t) => { seen += t; });
+		assert.strictEqual(r.status, 0, r.output);
+		assert.deepStrictEqual(r.diags, []);
+		assert.ok(fs.existsSync(path.join(dir, 'out', 'hello.dis')), r.output);
+		assert.strictEqual(seen, r.output);
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('build: mk\'s errors resolved to the file', { skip }, async () => {
+	const dir = mkdir(GOOD.replace('sys->print', 'sys->prnt'));
+	try {
+		const r = await limbo.build(limbo.buildPlan(path.join(dir, 'hello.b'), ROOT, compiler));
+		assert.notStrictEqual(r.status, 0);
+		assert.strictEqual(r.diags.length, 1, r.output);
+		assert.strictEqual(r.diags[0].file, path.join(dir, 'hello.b'));
+		assert.strictEqual(r.diags[0].line, 9);
+		assert.ok(!fs.existsSync(path.join(dir, 'out', 'hello.dis')));
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+});
