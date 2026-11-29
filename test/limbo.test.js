@@ -1,7 +1,7 @@
 'use strict';
-// node --test editors/vscode/test/
-// The compiler half runs only where the tree's native limbo is built
-// (or LIMBO names one); it is skipped otherwise.
+// npm test, or: INFERNODE=/path/to/infernode node --test test/*.test.js
+// The tests that need an InferNode tree (INFERNODE, else ROOT) and its
+// native limbo (built there, or named by LIMBO) are skipped without them.
 
 const test = require('node:test');
 const assert = require('node:assert');
@@ -10,7 +10,9 @@ const os = require('os');
 const path = require('path');
 const limbo = require('../src/limbo');
 
-const ROOT = path.resolve(__dirname, '..', '..', '..');
+const ROOT = [process.env.INFERNODE, process.env.ROOT]
+	.find((d) => d && fs.existsSync(path.join(d, 'module', 'sys.m')));
+const noTree = ROOT ? false : 'no InferNode tree (set INFERNODE)';
 
 test('parseLine: plain error', () => {
 	const d = limbo.parseLine("bad.b:9: type clash in 'y' of type string = 'x' of type int");
@@ -68,7 +70,7 @@ test('looksLikeLimbo', () => {
 	assert.ok(!limbo.looksLikeLimbo('function y = f(x)\n  y = x + 1;\nend\n'));
 });
 
-test('findRoot finds the tree above a file', () => {
+test('findRoot finds the tree above a file', { skip: noTree }, () => {
 	assert.strictEqual(limbo.findRoot(path.join(ROOT, 'appl', 'cmd', 'cat.b'), '', {}), ROOT);
 	assert.strictEqual(limbo.findRoot('/nonexistent/x.b', '', {}), null);
 	assert.strictEqual(limbo.findRoot('/nonexistent/x.b', '', { ROOT }), ROOT);
@@ -91,9 +93,9 @@ test('findCompiler names the host build, else limbo', () => {
 });
 
 // The real compiler.
-const compiler = process.env.LIMBO || limbo.findCompiler(ROOT, '');
+const compiler = process.env.LIMBO || (ROOT ? limbo.findCompiler(ROOT, '') : 'limbo');
 const haveCompiler = path.isAbsolute(compiler) && fs.existsSync(compiler);
-const skip = haveCompiler ? false : 'no native limbo built in this tree (set LIMBO)';
+const skip = noTree || (haveCompiler ? false : 'no native limbo built in ' + ROOT + ' (set LIMBO)');
 
 function scratch() {
 	return fs.mkdtempSync(path.join(os.tmpdir(), 'limbo-vscode-test-'));

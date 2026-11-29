@@ -4,8 +4,8 @@ Support for Limbo®, the programming language of the Inferno® operating
 system and of [InferNode](https://infernode.io), its 64-bit distribution.
 
 **Made by the InferNode project ([infernode.io](https://infernode.io)).**
-Its source is in [`editors/vscode`](https://github.com/infernode-os/infernode/tree/master/editors/vscode)
-of the InferNode repository. Report problems there.
+Its source is [infernode-os/vscode-limbo](https://github.com/infernode-os/vscode-limbo).
+Report problems there.
 
 ## What it does
 
@@ -59,9 +59,23 @@ for example `MacOSX/arm64/bin/limbo` or `Linux/amd64/bin/limbo`.
 ## Coming next
 
 Running and testing against a live `emu`, and debugging through
-`/prog/n/dbgctl`, are planned. Follow
-[infernode-os/infernode](https://github.com/infernode-os/infernode) for
-progress.
+`/prog/n/dbgctl`, are planned. The parts that run inside InferNode will
+live in [infernode-os/infernode](https://github.com/infernode-os/infernode);
+the editor's side lives here.
+
+## Developing
+
+No npm dependencies. The tests run under plain node. The ones that check
+against the real compiler need an InferNode tree with `limbo` built:
+
+```sh
+INFERNODE=/path/to/infernode npm test
+```
+
+To try the extension, open this folder in VS Code and press F5. CI
+builds `limbo` from the InferNode commit pinned in
+`.github/workflows/ci.yml`. When Limbo's lexer (`limbo/lex.c`) gains a
+keyword or a literal form, update the grammar and move the pin.
 
 ## Notices
 
