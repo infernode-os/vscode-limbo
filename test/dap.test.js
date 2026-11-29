@@ -9,7 +9,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const limbo = require('../src/limbo');
-const { Session, quote } = require('../src/dap');
+const { Session, quote, display, truthy, hitmet } = require('../src/dap');
 
 const ROOT = [process.env.INFERNODE, process.env.ROOT]
 	.find((d) => d && fs.existsSync(path.join(d, 'module', 'sys.m')));
@@ -37,14 +37,17 @@ function client() {
 		for (const f of w)
 			f();
 	});
-	const wait = (pred, what, ms = 30000) => new Promise((resolve, reject) => {
-		let i = 0;
+	let cursor = 0;	// where the next wait for a stop starts
+	const wait = (pred, what, ms = 30000, from = 0, take = false) => new Promise((resolve, reject) => {
+		let i = from;
 		const timer = setTimeout(() => reject(new Error('waited ' + ms + ' ms for ' + what + '; had: ' +
-			JSON.stringify(msgs.slice(-8).map((m) => m.event || m.command)))), ms);
+			JSON.stringify(msgs.slice(-8).map((m) => (m.event || m.command) + (m.body && (m.body.reason || m.body.output) ? ":" + JSON.stringify(m.body.reason || m.body.output) + (m.body.threadId ? "@" + m.body.threadId : "") : ""))))), ms);
 		const look = () => {
 			for (; i < msgs.length; i++)
 				if (pred(msgs[i])) {
 					clearTimeout(timer);
+					if (take)
+						cursor = i + 1;
 					resolve(msgs[i++]);
 					return;
 				}
@@ -58,7 +61,10 @@ function client() {
 		s.handle(r);
 		return p;
 	};
-	const ev = (event, pred = () => true) => wait((m) => m.type === 'event' && m.event === event && pred(m.body || {}), event);
+	// stops are taken in order (a wait for the next stop must not find the
+	// last); other events are looked for among all that came
+	const ev = (event, pred = () => true) => wait((m) => m.type === 'event' && m.event === event && pred(m.body || {}), event, 30000,
+		event === 'stopped' ? cursor : 0, event === 'stopped');
 	return { s, req, ev, msgs };
 }
 
@@ -183,6 +189,86 @@ test('stopOnEntry stops before the first instruction; terminate ends it', { skip
 		assert.strictEqual(r.body.stackFrames[0].name, 'init');
 		assert.ok((await c.req('terminate', {})).success);
 		await c.ev('terminated');
+	} finally {
+		c.s.dispose();
+	}
+});
+
+test('display, truthy, hitmet', () => {
+	assert.strictEqual(display('[5] "hello"'), 'hello');
+	assert.strictEqual(display('42'), '42');
+	assert.ok(truthy('1') && truthy('[1] "x"') && truthy('@7f00'));
+	assert.ok(!truthy('0') && !truthy('nil') && !truthy('[0] ""'));
+	assert.ok(hitmet('3', 3) && hitmet('3', 4) && !hitmet('3', 2));
+	assert.ok(hitmet('== 2', 2) && !hitmet('== 2', 3));
+	assert.ok(hitmet('% 2', 4) && !hitmet('% 2', 3));
+});
+
+// One launch of debug_target.b with breakpoints set as given; the events after.
+async function launch(bps, extra = {}) {
+	const c = client();
+	await c.req('initialize', {});
+	const r = await c.req('launch', Object.assign({ program: TARGET, root: ROOT }, extra));
+	assert.ok(r.success, r.message);
+	await c.ev('initialized');
+	await c.req('setBreakpoints', { source: { path: TARGET }, breakpoints: bps });
+	await c.req('configurationDone', {});
+	return c;
+}
+
+test('hover and watch: a name, a field, a global, one not in scope', { skip, timeout: 120000 }, async () => {
+	const c = await launch([{ line: mark('sum') }]);
+	try {
+		const st = await c.ev('stopped', (b) => b.reason === 'breakpoint');
+		const fr = (await c.req('stackTrace', { threadId: st.body.threadId })).body.stackFrames;
+		let r = await c.req('evaluate', { expression: 'a', frameId: fr[0].id, context: 'hover' });
+		assert.strictEqual(r.body.result, '42');
+		r = await c.req('evaluate', { expression: 'p.y', frameId: fr[1].id, context: 'watch' });
+		assert.strictEqual(r.body.result, '-4');
+		r = await c.req('evaluate', { expression: 'p', frameId: fr[1].id, context: 'hover' });
+		assert.ok(r.body.variablesReference > 0, 'an adt opens');
+		r = await c.req('evaluate', { expression: 'l.tl.hd', frameId: fr[1].id, context: 'watch' });
+		assert.strictEqual(r.body.result, '2');
+		r = await c.req('evaluate', { expression: 'count', frameId: fr[0].id, context: 'watch' });
+		assert.strictEqual(r.body.result, '7', 'a global, from any frame');
+		r = await c.req('evaluate', { expression: 'nosuch', frameId: fr[0].id, context: 'hover' });
+		assert.strictEqual(r.success, false);
+		assert.match(r.message, /not in scope/);
+	} finally {
+		c.s.dispose();
+	}
+});
+
+test('a condition that is false does not stop; one that is true does', { skip, timeout: 120000 }, async () => {
+	let c = await launch([{ line: mark('sum'), condition: 'a == 41' }]);
+	try {
+		await c.ev('exited');
+		assert.ok(!c.msgs.some((m) => m.event === 'stopped' && m.body.reason === 'breakpoint'), 'never stopped');
+	} finally {
+		c.s.dispose();
+	}
+	c = await launch([{ line: mark('sum'), condition: 'a >= 42' }]);
+	try {
+		await c.ev('stopped', (b) => b.reason === 'breakpoint');
+	} finally {
+		c.s.dispose();
+	}
+});
+
+test('a logpoint prints and does not stop; a hit count stops on the hit asked', { skip, timeout: 120000 }, async () => {
+	let c = await launch([{ line: mark('sum'), logMessage: 'sum of {a} and {b}' }]);
+	try {
+		await c.ev('output', (b) => b.output === 'sum of 42 and 1\n');
+		await c.ev('exited');
+		assert.ok(!c.msgs.some((m) => m.event === 'stopped' && m.body.reason === 'breakpoint'));
+	} finally {
+		c.s.dispose();
+	}
+	// sum is called once: a hit count of 2 is never reached
+	c = await launch([{ line: mark('sum'), hitCondition: '2' }]);
+	try {
+		await c.ev('exited');
+		assert.ok(!c.msgs.some((m) => m.event === 'stopped' && m.body.reason === 'breakpoint'));
 	} finally {
 		c.s.dispose();
 	}

@@ -54,6 +54,7 @@ class Session {
 		this.nextframe = 1;
 		this.done = false;
 		this.verified = new Map();	// bp id -> line it was set at, or 0
+		this.bpopts = new Map();	// bp id -> {condition, hitCondition, logMessage, hits}
 	}
 
 	event(event, body) {
@@ -93,6 +94,10 @@ class Session {
 		return {
 			supportsConfigurationDoneRequest: true,
 			supportsTerminateRequest: true,
+			supportsEvaluateForHovers: true,
+			supportsConditionalBreakpoints: true,
+			supportsHitConditionalBreakpoints: true,
+			supportsLogPoints: true,
 			supportsSingleThreadExecutionRequests: false,
 		};
 	}
@@ -215,6 +220,14 @@ class Session {
 				await this.ctlw('bpt add ' + file + ' ' + line);
 			now.set(line, have.get(line) || this.nextbp++);
 		}
+		for (const b of a.breakpoints || []) {
+			const id = now.get(b.line);
+			const old = this.bpopts.get(id);
+			this.bpopts.set(id, {
+				condition: b.condition || '', hitCondition: b.hitCondition || '', logMessage: b.logMessage || '',
+				hits: old && old.hitCondition === (b.hitCondition || '') ? old.hits : 0,
+			});
+		}
 		this.bps.set(file, now);
 		const set = await this.bptlines();
 		return {
@@ -292,6 +305,13 @@ class Session {
 			}
 			this.forget();
 			await this.refreshbps().catch(() => {});
+			if (why === 'breakpoint' && !(await this.shouldstop(pid))) {
+				// a condition not met, a hit count not reached, or a logpoint:
+				// every Prog stopped with this one, and goes on with it
+				this.forget();
+				await this.ctlw('cont');
+				return;
+			}
 			this.event('stopped', { reason: why === 'entry' ? 'entry' : why, threadId: pid, allThreadsStopped: true });
 			break;
 		}
@@ -315,6 +335,141 @@ class Session {
 	forget() {
 		this.refs.clear();
 		this.frames.clear();
+	}
+
+	// The breakpoint a Prog stopped at, from its innermost frame.
+	async stoppedat(pid) {
+		const lines = await this.query(this.stk, String(pid)).catch(() => []);
+		if (!lines.length)
+			return null;
+		const [, , file, line] = lines[0].split('\t');
+		const at = parseInt(line, 10);
+		const bps = this.bps.get(file);
+		if (!bps)
+			return null;
+		for (const [, id] of bps)
+			if (this.verified.get(id) === at)
+				return id;
+		return null;
+	}
+
+	// Whether a stop at a breakpoint is shown: its hit condition reached
+	// and its condition true. A logpoint prints and is never shown.
+	async shouldstop(pid) {
+		const id = await this.stoppedat(pid);
+		const o = id && this.bpopts.get(id);
+		if (!o)
+			return true;
+		try {
+			if (o.condition && !truthy(await this.eval(pid, 0, o.condition)))
+				return false;
+		} catch (e) {
+			this.output('breakpoint condition ' + JSON.stringify(o.condition) + ': ' + e.message + '\n', 'stderr');
+			return true;
+		}
+		o.hits++;
+		if (o.hitCondition && !hitmet(o.hitCondition, o.hits))
+			return false;
+		if (o.logMessage) {
+			this.output(await this.interpolate(pid, o.logMessage) + '\n', 'console');
+			return false;
+		}
+		return true;
+	}
+
+	async interpolate(pid, msg) {
+		let out = '';
+		let i = 0;
+		for (const m of msg.matchAll(/\{([^{}]+)\}/g)) {
+			out += msg.slice(i, m.index);
+			try {
+				out += display((await this.lookup(pid, 0, m[1].trim())).value);
+			} catch (e) {
+				out += '<' + e.message + '>';
+			}
+			i = m.index + m[0].length;
+		}
+		return out + msg.slice(i);
+	}
+
+	// The variable a path names in a frame: a name among the frame's
+	// locals, then its arguments, then the module's globals; then fields
+	// (.x), list cells (.hd, .tl) and elements ([2]).
+	async lookup(pid, k, expr) {
+		const parts = [];
+		const re = /^\s*([A-Za-z_][A-Za-z0-9_]*)|^\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)|^\s*\[\s*([0-9]+)\s*\]/;
+		let rest = expr;
+		while (rest.trim() !== '') {
+			const m = re.exec(rest);
+			if (!m || (parts.length === 0 && !m[1]) || (parts.length > 0 && m[1]))
+				throw new Error('not a variable: ' + expr);
+			parts.push(m[1] || m[2] || m[3]);
+			rest = rest.slice(m[0].length);
+		}
+		if (!parts.length)
+			throw new Error('nothing to look at');
+		const groups = await this.query(this.vars, pid + ' ' + k);
+		const order = ['locals', 'args', 'module'];
+		let found = null;
+		for (const g of order) {
+			const gl = groups.find((l) => l.split('\t')[1] === g);
+			if (!gl)
+				continue;
+			const path = [parseInt(gl.split('\t')[0], 10)];
+			const kids = await this.query(this.vars, [pid, k].concat(path).join(' '));
+			const hit = kids.map((l) => l.split('\t')).find((w) => w[1] === parts[0]);
+			if (hit) {
+				found = { path: path.concat(parseInt(hit[0], 10)), w: hit };
+				break;
+			}
+		}
+		if (!found)
+			throw new Error(parts[0] + ' is not in scope');
+		for (const name of parts.slice(1)) {
+			if (found.w[3] !== '1')
+				throw new Error(found.w[1] + ' has no ' + name);
+			const kids = await this.query(this.vars, [pid, k].concat(found.path).join(' '));
+			const hit = kids.map((l) => l.split('\t')).find((w) => w[1] === name);
+			if (!hit)
+				throw new Error(found.w[1] + ' has no ' + name);
+			found = { path: found.path.concat(parseInt(hit[0], 10)), w: hit };
+		}
+		const w = found.w;
+		return { name: w[1], type: unescape(w[2]), more: w[3] === '1', value: unescape(w.slice(4).join('\t')), path: found.path };
+	}
+
+	// A condition: a path, or a path compared with a literal.
+	async eval(pid, k, expr) {
+		const m = /^(.*?)\s*(==|!=|<=|>=|<|>)\s*(.+)$/.exec(expr);
+		if (!m)
+			return (await this.lookup(pid, k, expr)).value;
+		const left = display((await this.lookup(pid, k, m[1])).value);
+		let right = m[3].trim();
+		if (/^".*"$/.test(right))
+			right = right.slice(1, -1);
+		const ln = Number(left), rn = Number(right);
+		const num = left !== '' && right !== '' && !isNaN(ln) && !isNaN(rn);
+		const a = num ? ln : left, b = num ? rn : right;
+		switch (m[2]) {
+		case '==': return a === b ? 1 : 0;
+		case '!=': return a !== b ? 1 : 0;
+		case '<': return a < b ? 1 : 0;
+		case '<=': return a <= b ? 1 : 0;
+		case '>': return a > b ? 1 : 0;
+		case '>=': return a >= b ? 1 : 0;
+		}
+		return 0;
+	}
+
+	async do_evaluate(a) {
+		const f = a.frameId !== undefined ? this.frames.get(a.frameId) : null;
+		if (!f)
+			throw new Error('not stopped');
+		const v = await this.lookup(f.pid, f.k, a.expression);
+		return {
+			result: v.value, type: v.type,
+			variablesReference: v.more ? this.ref(f.pid, f.k, v.path) : 0,
+		};
 	}
 
 	async do_threads() {
@@ -453,4 +608,33 @@ class Session {
 	}
 }
 
-module.exports = { Session, quote };
+// A value as a person reads it: a string without debug(2)'s length.
+function display(v) {
+	const m = /^\[\d+\] "(.*)"$/s.exec(v);
+	return m ? m[1] : v;
+}
+
+function truthy(v) {
+	v = display(String(v)).trim();
+	return !(v === '' || v === '0' || v === 'nil' || v === '0.0');
+}
+
+// VS Code's hit conditions: "5" or ">= 5" (from the fifth hit), "== 5",
+// "> 5", "% 5" (every fifth).
+function hitmet(cond, n) {
+	const m = /^\s*(>=|<=|==|>|<|%)?\s*(\d+)\s*$/.exec(cond);
+	if (!m)
+		return true;
+	const k = parseInt(m[2], 10);
+	switch (m[1] || '>=') {
+	case '>=': return n >= k;
+	case '<=': return n <= k;
+	case '==': return n === k;
+	case '>': return n > k;
+	case '<': return n < k;
+	case '%': return k > 0 && n % k === 0;
+	}
+	return true;
+}
+
+module.exports = { Session, quote, display, truthy, hitmet };

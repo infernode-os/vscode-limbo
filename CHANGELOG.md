@@ -2,6 +2,8 @@
 
 ## 0.1.0
 
+- Hover and watch expressions, conditional breakpoints, hit counts and logpoints, all in the adapter.
+
 - Debugging: breakpoints, stepping, the call stack, variables and threads, in an emu of the session's own (`-D -c0`) serving debugfs(4), driven over 9P. F5 on a `.b` file needs no launch.json.
 
 - The Inferno shell: highlighting, scripts told from the host's by their `#!` line or their text, and Run in Inferno for a script.

@@ -66,6 +66,16 @@ What you get:
 - **The call stack**, with each frame's source line.
 - **Variables:** a frame's locals, arguments and module globals.
   Adts, lists, arrays and channels open up like folders.
+- **Hover and watch:** hover over a name for its value; add watch
+  expressions. An expression is a variable path: a local, argument or
+  global, then fields (`p.x`), list cells (`l.tl.hd`) and elements
+  (`a[2]`).
+- **Conditional breakpoints** (`n > 40`, `s == "hello"`, or just `p`,
+  meaning not nil or zero). A condition is a path compared with a
+  literal.
+- **Hit counts** (`5`, `>= 5`, `== 5`, `% 5`).
+- **Logpoints** (`sum of {a} and {b}`). They print to the Debug Console
+  and don't stop.
 - **Threads:** each Prog a program spawns is a thread, with the same
   breakpoints. When one stops, the rest stop too, as Go's debugger does
   with goroutines.
