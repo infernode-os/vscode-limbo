@@ -237,6 +237,25 @@ its boot command line (`cmdline.txt` on the card) has the word
 `progdebug`, as an emu does when started with `-D`
 (infernode-os/infernode#1322). Without it the board refuses everyone.
 
+## In JetBrains IDEs
+
+IntelliJ IDEA, PyCharm, GoLand, CLion and the other JetBrains IDEs read
+this extension's grammars as they are: their TextMate Bundles plugin,
+on by default, takes a folder holding a VS Code extension's
+`package.json`. Clone this repository:
+
+```bash
+git clone https://github.com/infernode-os/vscode-limbo
+```
+
+then Settings > Editor > TextMate Bundles, **+**, and choose the
+`vscode-limbo` folder. `.b` files are then highlighted as Limbo. A file
+the IDE does not recognise (an `mkfile`, a `#!/dis/sh` script) can be
+given its language from the file's right-click menu, Override File Type.
+This is highlighting only: building, running and debugging are this
+extension's, in VS Code. `git pull` in the folder brings a new version's
+grammars.
+
 ## Developing
 
 No npm dependencies. The tests run under plain node. The ones that check
