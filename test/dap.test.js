@@ -273,3 +273,33 @@ test('a logpoint prints and does not stop; a hit count stops on the hit asked', 
 		c.s.dispose();
 	}
 });
+
+// debugfs holding a broken Prog where it broke is newer than debugfs
+const holdsbroken = ready && /held where it broke/.test(fs.readFileSync(path.join(ROOT, 'man', '4', 'debugfs'), 'utf8'));
+
+test('a crash stops where it broke, with why; continue ends it', { skip: skip || (holdsbroken ? false : 'debugfs here does not hold a broken Prog'), timeout: 120000 }, async () => {
+	const c = await launch([], { args: ['die'] });
+	try {
+		const st = await c.ev('stopped', (b) => b.reason === 'exception');
+		assert.match(st.body.text, /dereference of nil/);
+		const pid = st.body.threadId;
+		let r = await c.req('exceptionInfo', { threadId: pid });
+		assert.strictEqual(r.body.exceptionId, 'broken');
+		assert.match(r.body.description, /dereference of nil/);
+		const fr = (await c.req('stackTrace', { threadId: pid })).body.stackFrames;
+		assert.strictEqual(fr[0].name, 'init');
+		assert.strictEqual(fr[0].line, mark('die'));
+		r = await c.req('evaluate', { expression: 'p', frameId: fr[0].id, context: 'hover' });
+		assert.strictEqual(r.body.result, 'nil', 'the nil it broke on');
+		r = await c.req('evaluate', { expression: 'n', frameId: fr[0].id, context: 'hover' });
+		assert.strictEqual(r.body.result, '42');
+		r = await c.req('next', { threadId: pid });
+		assert.strictEqual(r.success, false, 'a broken Prog is not stepped');
+		await c.req('continue', { threadId: pid });
+		const ex = await c.ev('exited');
+		assert.strictEqual(ex.body.exitCode, 1);
+		await c.ev('terminated');
+	} finally {
+		c.s.dispose();
+	}
+});

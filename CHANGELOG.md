@@ -2,6 +2,8 @@
 
 ## 0.1.0
 
+- A crash (an uncaught exception) stops where it broke, with the error, its stack and variables; continue ends it.
+
 - Hover and watch expressions, conditional breakpoints, hit counts and logpoints, all in the adapter.
 
 - Debugging: breakpoints, stepping, the call stack, variables and threads, in an emu of the session's own (`-D -c0`) serving debugfs(4), driven over 9P. F5 on a `.b` file needs no launch.json.

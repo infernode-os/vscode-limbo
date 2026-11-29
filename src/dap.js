@@ -55,6 +55,7 @@ class Session {
 		this.done = false;
 		this.verified = new Map();	// bp id -> line it was set at, or 0
 		this.bpopts = new Map();	// bp id -> {condition, hitCondition, logMessage, hits}
+		this.broken = new Map();	// pid -> the exception it broke with
 	}
 
 	event(event, body) {
@@ -98,6 +99,7 @@ class Session {
 			supportsConditionalBreakpoints: true,
 			supportsHitConditionalBreakpoints: true,
 			supportsLogPoints: true,
+			supportsExceptionInfoRequest: true,
 			supportsSingleThreadExecutionRequests: false,
 		};
 	}
@@ -318,17 +320,44 @@ class Session {
 		case 'new':
 			this.event('thread', { reason: 'started', threadId: pid });
 			break;
-		case 'exited':
-		case 'broken':
-			if (w[0] === 'broken')
-				this.output(pid + ': broken: ' + w.slice(2).join(' ') + '\n', 'stderr');
-			this.event('thread', { reason: 'exited', threadId: pid });
-			if (pid === this.main) {
-				this.event('exited', { exitCode: w[0] === 'broken' ? 1 : 0 });
-				this.end();
+		case 'broken': {
+			const msg = w.slice(2).join(' ');
+			this.output(pid + ': broken: ' + msg + '\n', 'stderr');
+			// debugfs holds a Prog that broke where it broke, to be looked
+			// at (procs says broken); one from before that let it go
+			// (procs says exited), and then there is nothing to show
+			const procs = await this.c.readFile(this.dir + 'procs').catch(() => '');
+			if (procs.split('\n').some((l) => l.startsWith(pid + ' broken'))) {
+				this.broken.set(pid, msg);
+				this.forget();
+				this.event('stopped', {
+					reason: 'exception', description: 'broken: ' + msg, text: msg,
+					threadId: pid, allThreadsStopped: true,
+				});
+				break;
 			}
+			this.ended(pid, 1);
 			break;
 		}
+		case 'exited':
+			this.ended(pid, this.broken.has(pid) ? 1 : 0);
+			break;
+		}
+	}
+
+	ended(pid, code) {
+		this.event('thread', { reason: 'exited', threadId: pid });
+		if (pid === this.main) {
+			this.event('exited', { exitCode: code });
+			this.end();
+		}
+	}
+
+	do_exceptionInfo(a) {
+		const msg = this.broken.get(a.threadId);
+		if (msg === undefined)
+			throw new Error('thread ' + a.threadId + ' has not broken');
+		return { exceptionId: 'broken', description: msg, breakMode: 'unhandled' };
 	}
 
 	// References and frames are good only while stopped.

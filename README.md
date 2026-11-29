@@ -76,6 +76,12 @@ What you get:
 - **Hit counts** (`5`, `>= 5`, `== 5`, `% 5`).
 - **Logpoints** (`sum of {a} and {b}`). They print to the Debug Console
   and don't stop.
+- **Stops at a crash.** An exception nothing catches (a nil
+  dereference, an array bounds error, a `raise`) stops the program at
+  the line it broke on, with the error. The stack and variables are as
+  they were, and the other threads are stopped too. Continue ends the
+  program. This needs debugfs(4) from an InferNode tree that holds a
+  broken Prog where it broke; with an older one, the session just ends.
 - **Threads:** each Prog a program spawns is a thread, with the same
   breakpoints. When one stops, the rest stop too, as Go's debugger does
   with goroutines.
