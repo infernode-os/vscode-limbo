@@ -8,7 +8,7 @@ name: CI
 # repository secret:
 #   VSCE_PAT  Azure DevOps personal access token, Marketplace > Manage
 #   OVSX_PAT  open-vsx.org access token
-# The publisher in package.json ("infernode") must exist on both.
+# The publisher in package.json ("InferNode") must exist on both.
 
 on:
   push:
