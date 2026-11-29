@@ -324,3 +324,10 @@ test('infernoPath: below the root from /, elsewhere through /n/local', () => {
 	assert.strictEqual(limbo.infernoPath('C:\\Users\\u\\a.sh', 'C:\\r', 'win32'), '/n/local/Users/u/a.sh');
 	assert.strictEqual(limbo.infernoPath('D:\\a.sh', 'C:\\r', 'win32'), null);
 });
+
+test('debugEmuArgs: the session keeps -D -c0 and its own root', () => {
+	assert.deepStrictEqual(limbo.debugEmuArgs(['-c1', '-g800x600', '-pheap=64m']), ['-g800x600', '-pheap=64m']);
+	assert.deepStrictEqual(limbo.debugEmuArgs(['-c', '1', '-r', '/x', '-D', '-C', 'x8r8g8b8']), ['-C', 'x8r8g8b8']);
+	assert.deepStrictEqual(limbo.debugEmuArgs(['-r/elsewhere', '', 3, '-s']), ['-s']);
+	assert.deepStrictEqual(limbo.debugEmuArgs(undefined), []);
+});

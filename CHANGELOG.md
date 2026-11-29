@@ -2,6 +2,8 @@
 
 ## 0.1.0
 
+- A debugging session's emu takes `limbo.emu.args` (a window size, pool sizes), or a launch entry's `emuArgs`, less `-c` and `-r`.
+
 - A crash (an uncaught exception) stops where it broke, with the error, its stack and variables; continue ends it.
 
 - Hover and watch expressions, conditional breakpoints, hit counts and logpoints, all in the adapter.

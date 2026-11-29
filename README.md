@@ -87,7 +87,9 @@ What you get:
   with goroutines.
 - **Output:** the program's output in the Debug Console.
 
-A `launch.json` entry takes `program`, `args`, `stopOnEntry` and `root`:
+A `launch.json` entry takes `program`, `args`, `stopOnEntry`, `root` and
+`emuArgs` (options for the debugging emu, as a window size `-g800x600`;
+unset, `limbo.emu.args` less its `-c`, since debugging interprets):
 
 ```json
 {
@@ -168,7 +170,7 @@ for example `MacOSX/arm64/bin/limbo` or `Linux/amd64/bin/limbo`.
 | `limbo.checkDelay` | `500` | Milliseconds after typing stops before a check. |
 | `limbo.warnings` | `true` | Report warnings (`limbo -w`). |
 | `limbo.emu.path` | | The emulator. Empty: the tree's own build (`emu/MacOSX/o.emu`, ...). |
-| `limbo.emu.args` | `["-c1"]` | Emulator options before `-r<root> sh -l`. `-c0` interprets. |
+| `limbo.emu.args` | `["-c1"]` | Emulator options before `-r<root> sh -l`. `-c0` interprets. Debugging takes them too, less `-c` and `-r`. |
 
 ## Languages and files
 

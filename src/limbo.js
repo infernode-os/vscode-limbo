@@ -248,6 +248,29 @@ function buildPlan(file, root, compiler, platform) {
 	return null;
 }
 
+// The emulator options a debugging session takes from the user's: all
+// but the JIT's (-c: debugging needs the interpreter), the root (-r: the
+// session's) and -D, which it gives itself. -c and -r take their value
+// attached or as the next argument.
+function debugEmuArgs(args) {
+	const out = [];
+	if (!Array.isArray(args))
+		return out;
+	for (let i = 0; i < args.length; i++) {
+		const a = args[i];
+		if (typeof a !== 'string' || a === '' || a === '-D')
+			continue;
+		if (a === '-c' || a === '-r') {
+			i++;
+			continue;
+		}
+		if (/^-[cr]./.test(a))
+			continue;
+		out.push(a);
+	}
+	return out;
+}
+
 // Run a plan, passing its output on as it comes. Resolves with its exit
 // status, its whole output, and the compiler's diagnostics in it, each
 // file resolved against the directory it ran in.
@@ -343,5 +366,5 @@ function infernoPath(file, root, platform) {
 
 module.exports = {
 	findRoot, findCompiler, looksLikeLimbo, looksLikeInfernoSh, parseLine, parseOutput, columns, check,
-	buildPlan, build, findEmu, disPath, infernoPath, HOSTDIR, ARCHDIR,
+	buildPlan, build, debugEmuArgs, findEmu, disPath, infernoPath, HOSTDIR, ARCHDIR,
 };

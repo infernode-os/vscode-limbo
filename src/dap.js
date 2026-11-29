@@ -133,7 +133,7 @@ class Session {
 		const port = await freePort();
 		const script = "bind -a '#I' /net; debugfs -s " + secret +
 			"; listen -A 'tcp!127.0.0.1!" + port + "' {export /mnt/debug}";
-		const eargs = ['-D', '-c0', '-r' + this.root, '/dis/sh.dis', '-c', script];
+		const eargs = ['-D', '-c0'].concat(limbo.debugEmuArgs(a.emuArgs), ['-r' + this.root, '/dis/sh.dis', '-c', script]);
 		this.emu = cp.spawn(emu, eargs, { cwd: this.root, env: Object.assign({}, process.env, { ROOT: this.root }), stdio: ['pipe', 'pipe', 'pipe'] });
 		this.emu.stdout.on('data', (d) => this.output(String(d), 'stdout'));
 		this.emu.stderr.on('data', (d) => {

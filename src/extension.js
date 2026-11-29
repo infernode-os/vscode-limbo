@@ -414,6 +414,8 @@ const debugConfigs = {
 		}
 		dc.compiler = limbo.findCompiler(dc.root, expand(c.get('compilerPath'), uri));
 		dc.emu = expand(c.get('emu.path'), uri) || '';
+		if (!Array.isArray(dc.emuArgs))
+			dc.emuArgs = c.get('emu.args') || [];
 		return dc;
 	},
 };

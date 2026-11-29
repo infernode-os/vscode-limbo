@@ -296,7 +296,7 @@
 					"default": [
 						"-c1"
 					],
-					"markdownDescription": "Options for the emulator, before `-r<root> sh -l`. `-c1` compiles with the JIT, `-c0` interprets."
+					"markdownDescription": "Options for the emulator, before `-r<root> sh -l`. `-c1` compiles with the JIT, `-c0` interprets. A debugging session takes them too, less `-c` and `-r` (it runs `-D -c0`)."
 				}
 			}
 		},
@@ -348,6 +348,13 @@
 							"root": {
 								"type": "string",
 								"description": "The Inferno root. Empty: limbo.root, $ROOT, or the nearest directory above the program holding module/sys.m."
+							},
+							"emuArgs": {
+								"type": "array",
+								"items": {
+									"type": "string"
+								},
+								"markdownDescription": "Options for the debugging emulator (a window size `-g800x600`, pool sizes). Unset: `limbo.emu.args`. `-c` and `-r` are the debugger's: it runs `-D -c0`."
 							}
 						}
 					}
