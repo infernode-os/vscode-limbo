@@ -89,8 +89,8 @@ What you get:
   with goroutines.
 - **Output:** the program's output in the Debug Console.
 
-A `launch.json` entry takes `program`, `args`, `stopOnEntry`, `root` and
-`emuArgs` (options for the debugging emu, as a window size `-g800x600`;
+A `launch.json` entry takes `program`, `args`, `stopOnEntry`, `root`,
+`board` (see Debugging on a board) and `emuArgs` (options for the debugging emu, as a window size `-g800x600`;
 unset, `limbo.emu.args` less its `-c`, since debugging interprets):
 
 ```json
@@ -188,6 +188,8 @@ for example `MacOSX/arm64/bin/limbo` or `Linux/amd64/bin/limbo`.
 | `limbo.checkDelay` | `500` | Milliseconds after typing stops before a check. |
 | `limbo.warnings` | `true` | Report warnings (`limbo -w`). |
 | `limbo.emu.path` | | The emulator. Empty: the tree's own build (`emu/MacOSX/o.emu`, ...). |
+| `limbo.debug.board` | | Debug on a board by default: the dial string its `svc/debug` serves. |
+| `limbo.debug.boardAuth` | `true` | Authenticate to boards with your keys; off only for `svc/debug -A`. |
 | `limbo.emu.args` | `["-c1"]` | Emulator options before `-r<root> sh -l`. `-c0` interprets. Debugging takes them too, less `-c` and `-r`. |
 
 ## Languages and files
@@ -198,12 +200,40 @@ for example `MacOSX/arm64/bin/limbo` or `Linux/amd64/bin/limbo`.
 | Inferno shell | `#!/dis/sh` scripts; `.sh` and suffixless files whose text is Inferno's |
 | mk | `mkfile`, `mkconfig`, `mkfile-*`, `mkfile.*`, `mkfiles/mk*` |
 
-## Coming next
+## Debugging on a board
 
-Attaching to a program already running, and debugging on another
-machine (a Pi or a Jetson, where a program's devices are), are planned.
-The InferNode side, debugfs(4), already serves both; the editor's side
-lives here.
+A program that needs a camera, a GPU or a panel is debugged where it runs.
+On the board (an InferNode emu started with `-D`):
+
+```sh
+svc/debug            # this machine's debugger, served with listen(1)'s keys
+```
+
+Then in VS Code, a launch entry with `board` builds the program here,
+puts it on the board, and debugs it there:
+
+```json
+{
+	"type": "limbo",
+	"request": "launch",
+	"name": "Debug on the Jetson",
+	"program": "${file}",
+	"board": "tcp!jetson!17020"
+}
+```
+
+`limbo.debug.board` sends every F5 to a board. An `attach` entry debugs
+Progs already running there, by `pid` or by `module` (as prog(3) names
+it: `Httpd`); with neither, it asks. Detaching lets them go, running.
+
+The editor's own emu mounts the board's debugger with your keys
+(`mount -k`, listen(1)'s authentication and encryption) and passes it on
+to VS Code on this machine alone. `boardAuth: false` mounts without
+authentication, for a board started `svc/debug -A` on a network nobody
+else is on.
+
+A board running InferNode's native kernel (a Pi) cannot be debugged yet:
+the kernel has no `-D` (infernode-os/infernode#1322).
 
 ## Developing
 

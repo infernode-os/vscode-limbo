@@ -9,11 +9,11 @@ const net = require('net');
 
 const T = {
 	version: 100, attach: 104, error: 107, flush: 108, walk: 110,
-	open: 112, read: 116, write: 118, clunk: 120, stat: 124,
+	open: 112, create: 114, read: 116, write: 118, clunk: 120, stat: 124,
 };
 const NOTAG = 0xffff;
 const NOFID = 0xffffffff;
-const OREAD = 0, OWRITE = 1, ORDWR = 2;
+const OREAD = 0, OWRITE = 1, ORDWR = 2, OTRUNC = 16;
 
 class Writer {
 	constructor() { this.parts = []; }
@@ -179,6 +179,56 @@ class Client {
 		return done;
 	}
 
+	// A file made in the directory fid names, fid then open on it.
+	async create(fid, name, perm, mode) {
+		await this.rpc(T.create, new Writer().u32(fid).str(name).u32(perm).u8(mode));
+	}
+
+	// A directory's entries' names, by path from the root.
+	async readDir(path) {
+		const fid = await this.walk(this.root, path);
+		try {
+			await this.open(fid, OREAD);
+			const names = [];
+			let off = 0;
+			for (;;) {
+				const b = await this.read(fid, off, this.msize - 24);
+				if (b.length === 0)
+					break;
+				off += b.length;
+				for (let i = 0; i + 2 <= b.length;) {
+					const size = b.readUInt16LE(i);
+					const r = new Reader(b.subarray(i + 2, i + 2 + size));
+					r.bytes(2 + 4 + 13 + 4 + 4 + 4 + 8);	// type dev qid mode atime mtime length
+					names.push(r.str());
+					i += 2 + size;
+				}
+			}
+			return names;
+		} finally {
+			this.clunk(fid).catch(() => {});
+		}
+	}
+
+	// A file's whole contents put at path (made, or truncated).
+	async writeFile(dir, name, data) {
+		let fid;
+		try {
+			fid = await this.walk(this.root, dir + '/' + name);
+			await this.open(fid, OWRITE | OTRUNC);
+		} catch (e) {
+			if (fid !== undefined)
+				await this.clunk(fid).catch(() => {});
+			fid = await this.walk(this.root, dir);
+			await this.create(fid, name, 0o644, OWRITE | OTRUNC);
+		}
+		try {
+			await this.write(fid, 0, data);
+		} finally {
+			this.clunk(fid).catch(() => {});
+		}
+	}
+
 	clunk(fid) {
 		return this.rpc(T.clunk, new Writer().u32(fid));
 	}
@@ -213,4 +263,4 @@ class Client {
 	}
 }
 
-module.exports = { Client, NinepError, OREAD, OWRITE, ORDWR };
+module.exports = { Client, NinepError, OREAD, OWRITE, ORDWR, OTRUNC };

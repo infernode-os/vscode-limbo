@@ -398,6 +398,8 @@ const debugConfigs = {
 		return config;
 	},
 	async resolveDebugConfigurationWithSubstitutedVariables(folder, dc) {
+		if (dc.request === 'attach')
+			return resolveAttach(folder, dc);
 		if (!dc.program) {
 			vscode.window.showWarningMessage('Limbo: no program to debug; open a .b file, or set program in launch.json.');
 			return undefined;
@@ -416,9 +418,50 @@ const debugConfigs = {
 		dc.emu = expand(c.get('emu.path'), uri) || '';
 		if (!Array.isArray(dc.emuArgs))
 			dc.emuArgs = c.get('emu.args') || [];
+		if (dc.board === undefined)
+			dc.board = c.get('debug.board') || '';
+		if (dc.board && dc.boardAuth === undefined)
+			dc.boardAuth = c.get('debug.boardAuth') !== false;
 		return dc;
 	},
 };
+
+// An attach: to Progs on a board, by pid or by module, asked for if
+// neither is named.
+async function resolveAttach(folder, dc) {
+	const c = config(folder && folder.uri);
+	dc.root = dc.root || guessRoot();
+	if (!dc.root) {
+		vscode.window.showWarningMessage('Limbo: no Inferno root; open your InferNode folder, or set limbo.root.');
+		return undefined;
+	}
+	dc.emu = expand(c.get('emu.path')) || '';
+	if (!Array.isArray(dc.emuArgs))
+		dc.emuArgs = c.get('emu.args') || [];
+	dc.board = dc.board || c.get('debug.board') || '';
+	if (!dc.board) {
+		dc.board = await vscode.window.showInputBox({
+			prompt: 'The board to attach to: the dial string its svc/debug serves',
+			placeHolder: 'tcp!jetson!17020',
+		});
+		if (!dc.board)
+			return undefined;
+	}
+	if (dc.boardAuth === undefined)
+		dc.boardAuth = c.get('debug.boardAuth') !== false;
+	if ((dc.pid === undefined || dc.pid === '') && !dc.module) {
+		const w = await vscode.window.showInputBox({
+			prompt: 'Attach to a Prog on ' + dc.board + ': its pid, or the module it runs (as prog(3) names it: Httpd)',
+		});
+		if (!w)
+			return undefined;
+		if (/^\d+$/.test(w.trim()))
+			dc.pid = parseInt(w.trim(), 10);
+		else
+			dc.module = w.trim();
+	}
+	return dc;
+}
 
 function activate(context) {
 	collection = vscode.languages.createDiagnosticCollection('limbo');

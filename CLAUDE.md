@@ -17,7 +17,11 @@ repository's history starts there.
   (it needs the tree's `emu` and `debugfs` built, and an emu that takes
   `-D`; it skips otherwise). CI builds the pinned tree headless
   (`build-linux-amd64.sh headless`) and fails if emu or debugfs is
-  missing, so there they run.
+  missing, so there they run. The board tests also need the tree's
+  `svc/debug` (svc(8)); they skip without it. A board session's emu
+  is a relay: the board's export mounted (`mount -k`, or `-A`) in a
+  memfs directory of mode 0111, under a random name, and exported on
+  the loopback, so the rest of the adapter is the same either way.
 - `syntaxes/limbo.tmLanguage.json` follows the native compiler's lexer
   (`limbo/lex.c` in InferNode: `keywords[]`, `lexnum`, `escchar`). When the
   lexer changes, change the grammar and move `INFERNODE_REF` in

@@ -351,3 +351,115 @@ test('debugging a module outside the tree', { skip, timeout: 120000 }, async () 
 		fs.rmSync(disdir, { recursive: true, force: true });
 	}
 });
+
+// A board: another emu, started -D -c0 with a Prog of its own that wakes
+// each second, serving its debugger with svc/debug -A (InferNode's
+// svc(8)). The session's own emu mounts it and passes it on.
+const boardReady = ready && fs.existsSync(path.join(ROOT, 'dis', 'svc', 'debug'));
+const boardSkip = boardReady ? false : (skip || 'this tree has no svc/debug (InferNode #1322)');
+
+async function startBoard() {
+	const net = require('net');
+	const port = await new Promise((resolve) => {
+		const s = net.createServer();
+		s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
+	});
+	const addr = 'tcp!127.0.0.1!' + port;
+	fs.mkdirSync(path.join(ROOT, 'tmp'), { recursive: true });
+	const pidfile = 'tmp/dap-board.' + port;
+	const cp = require('child_process');
+	const emu = cp.spawn(limbo.findEmu(ROOT, ''), ['-D', '-c0', '-r' + ROOT, '/dis/sh.dis', '-c',
+		"load std; {while {} {sleep 1}} & echo $apid > /" + pidfile + "; svc/debug -A '" + addr + "'; sleep 600"],
+		{ cwd: ROOT, stdio: 'ignore' });
+	for (let i = 0; i < 100; i++) {
+		const up = await new Promise((resolve) => {
+			const s = net.connect(port, '127.0.0.1', () => { s.destroy(); resolve(true); });
+			s.on('error', () => resolve(false));
+		});
+		if (up)
+			break;
+		await new Promise((r) => setTimeout(r, 100));
+	}
+	const loop = parseInt(fs.readFileSync(path.join(ROOT, pidfile), 'utf8'), 10);
+	return { addr, loop, stop: () => { emu.kill(); fs.rmSync(path.join(ROOT, pidfile), { force: true }); } };
+}
+
+test('a board: a launch put on it, stopped at a breakpoint there', { skip: boardSkip, timeout: 120000 }, async () => {
+	const b = await startBoard();
+	const c = client();
+	try {
+		await c.req('initialize', { adapterID: 'limbo', linesStartAt1: true, columnsStartAt1: true });
+		let r = await c.req('launch', { program: TARGET, root: ROOT, board: b.addr, boardAuth: false });
+		assert.ok(r.success, r.message);
+		await c.ev('initialized');
+		assert.ok(c.msgs.some((m) => m.event === 'output' && /put \/dis\/tests\/debug_target\.dis on .* as \/mnt\/debug\/up\/debug_target\.dis/.test(m.body.output)));
+		r = await c.req('setBreakpoints', { source: { path: TARGET }, breakpoints: [{ line: mark('sum') }] });
+		assert.ok(r.success, r.message);
+		await c.req('configurationDone', {});
+		const st = await c.ev('stopped', (x) => x.reason === 'breakpoint');
+		r = await c.req('stackTrace', { threadId: st.body.threadId });
+		assert.strictEqual(r.body.stackFrames[0].name, 'sum');
+		assert.strictEqual(r.body.stackFrames[0].line, mark('sum'));
+		assert.strictEqual(r.body.stackFrames[0].source.path, TARGET);
+		await c.req('setBreakpoints', { source: { path: TARGET }, breakpoints: [] });
+		await c.req('continue', { threadId: st.body.threadId });
+		await c.ev('terminated');
+	} finally {
+		c.s.dispose();
+		b.stop();
+	}
+});
+
+test('a board: attach to a Prog running there, by pid and by module', { skip: boardSkip, timeout: 120000 }, async () => {
+	const b = await startBoard();
+	try {
+		for (const how of [{ pid: b.loop }, { module: 'Sh', pid: b.loop }]) {
+			const c = client();
+			try {
+				await c.req('initialize', { adapterID: 'limbo', linesStartAt1: true, columnsStartAt1: true });
+				let r = await c.req('attach', Object.assign({ root: ROOT, board: b.addr, boardAuth: false }, how));
+				assert.ok(r.success, r.message);
+				await c.ev('initialized');
+				await c.req('configurationDone', {});
+				const st = await c.ev('stopped', (x) => x.reason === 'pause');
+				assert.strictEqual(st.body.threadId, b.loop);
+				r = await c.req('threads');
+				assert.ok(r.body.threads.some((t) => t.id === b.loop));
+				r = await c.req('stackTrace', { threadId: b.loop });
+				assert.ok(r.body.stackFrames.length > 0);
+				assert.ok(/appl\/cmd\/sh\/sh\.b$/.test(r.body.stackFrames[0].source.path), r.body.stackFrames[0].source.path);
+				assert.ok((await c.req('disconnect', {})).success);
+			} finally {
+				c.s.dispose();
+			}
+		}
+		// let go, not killed: a third attach finds it
+		const c = client();
+		try {
+			await c.req('initialize', {});
+			const r = await c.req('attach', { root: ROOT, board: b.addr, boardAuth: false, pid: b.loop });
+			assert.ok(r.success, 'the Prog was let go, still there: ' + r.message);
+		} finally {
+			c.s.dispose();
+		}
+	} finally {
+		b.stop();
+	}
+});
+
+test('a board that is not there: the launch says so', { skip: boardSkip, timeout: 60000 }, async () => {
+	const c = client();
+	await c.req('initialize', {});
+	const r = await c.req('attach', { root: ROOT, board: 'tcp!127.0.0.1!1', boardAuth: false, pid: 1 });
+	assert.strictEqual(r.success, false);
+	assert.match(r.message, /could not reach the debugger on tcp!127\.0\.0\.1!1: .*can't dial/);
+	c.s.dispose();
+});
+
+test('a board must be a dial string', { timeout: 10000 }, async () => {
+	const c = client();
+	await c.req('initialize', {});
+	const r = await c.req('attach', { root: ROOT || '/', board: "x; rm -rf /", pid: 1 });
+	assert.strictEqual(r.success, false);
+	c.s.dispose();
+});

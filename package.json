@@ -297,6 +297,16 @@
 						"-c1"
 					],
 					"markdownDescription": "Options for the emulator, before `-r<root> sh -l`. `-c1` compiles with the JIT, `-c0` interprets. A debugging session takes them too, less `-c` and `-r` (it runs `-D -c0`)."
+				},
+				"limbo.debug.board": {
+					"type": "string",
+					"default": "",
+					"markdownDescription": "Debug on another machine (a board) by default: the dial string its `svc/debug` (svc(8)) serves, as `tcp!jetson!17020`. Empty: debug on this machine. A launch entry's `board` overrides it."
+				},
+				"limbo.debug.boardAuth": {
+					"type": "boolean",
+					"default": true,
+					"markdownDescription": "Authenticate to boards with listen(1)'s keys. Off only for a board started `svc/debug -A` on a network nobody else is on."
 				}
 			}
 		},
@@ -355,6 +365,57 @@
 									"type": "string"
 								},
 								"markdownDescription": "Options for the debugging emulator (a window size `-g800x600`, pool sizes). Unset: `limbo.emu.args`. `-c` and `-r` are the debugger's: it runs `-D -c0`."
+							},
+							"board": {
+								"type": "string",
+								"markdownDescription": "Debug on another machine: the dial string its `svc/debug` (svc(8)) serves, as `tcp!jetson!17020`. The module is built here, put on the board, and started there. Unset: `limbo.debug.board`, or this machine."
+							},
+							"boardAuth": {
+								"type": "boolean",
+								"default": true,
+								"markdownDescription": "Authenticate to the board with listen(1)'s keys (your keyring's `default`). `false`: no authentication, for a board started `svc/debug -A` on a network nobody else is on."
+							},
+							"key": {
+								"type": "string",
+								"markdownDescription": "The key file to authenticate to the board with, as `mount -k` takes it. Unset: `default`."
+							}
+						}
+					},
+					"attach": {
+						"required": [
+							"board"
+						],
+						"properties": {
+							"board": {
+								"type": "string",
+								"markdownDescription": "The board: the dial string its `svc/debug` (svc(8)) serves, as `tcp!jetson!17020`. Unset: `limbo.debug.board`, or asked for."
+							},
+							"boardAuth": {
+								"type": "boolean",
+								"default": true,
+								"markdownDescription": "Authenticate to the board with listen(1)'s keys (your keyring's `default`). `false`: no authentication, for a board started `svc/debug -A` on a network nobody else is on."
+							},
+							"key": {
+								"type": "string",
+								"markdownDescription": "The key file to authenticate to the board with, as `mount -k` takes it. Unset: `default`."
+							},
+							"pid": {
+								"type": [
+									"number",
+									"array"
+								],
+								"items": {
+									"type": "number"
+								},
+								"markdownDescription": "The Prog (or Progs) to attach to. Neither this nor `module`: asked for."
+							},
+							"module": {
+								"type": "string",
+								"markdownDescription": "Attach to every Prog running this module, as prog(3)'s `status` names it (`Httpd`)."
+							},
+							"root": {
+								"type": "string",
+								"description": "The Inferno root these sources are in. Empty: limbo.root, $ROOT, or the workspace."
 							}
 						}
 					}
@@ -377,6 +438,28 @@
 							"name": "Debug ${1:program}",
 							"program": "^\"\\${workspaceFolder}/${2:appl/cmd/x.b}\"",
 							"args": []
+						}
+					},
+					{
+						"label": "Limbo: Debug on a board",
+						"description": "Build here, run and debug on another machine serving svc/debug",
+						"body": {
+							"type": "limbo",
+							"request": "launch",
+							"name": "Debug on ${1:board}",
+							"program": "^\"\\${file}\"",
+							"board": "tcp!${1:board}!17020"
+						}
+					},
+					{
+						"label": "Limbo: Attach on a board",
+						"description": "Debug Progs already running on another machine",
+						"body": {
+							"type": "limbo",
+							"request": "attach",
+							"name": "Attach on ${1:board}",
+							"board": "tcp!${1:board}!17020",
+							"module": "${2:Httpd}"
 						}
 					}
 				]

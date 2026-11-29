@@ -104,17 +104,26 @@ class Session {
 		};
 	}
 
-	async do_launch(a, req) {
-		this.program = path.resolve(a.program);
-		this.root = a.root || limbo.findRoot(this.program, '', process.env);
+	// The tree, the emulator and the build: what a launch and an attach share.
+	setup(a, program) {
+		this.root = a.root || (program ? limbo.findRoot(program, '', process.env) : null);
 		if (!this.root)
-			throw new Error('no Inferno root (a directory holding module/sys.m) above ' + this.program + '; set limbo.root');
-		this.stopOnEntry = !!a.stopOnEntry;
-		this.args = a.args || [];
-		const compiler = a.compiler || limbo.findCompiler(this.root, '');
+			throw new Error('no Inferno root (a directory holding module/sys.m)' + (program ? ' above ' + program : '') + '; set limbo.root');
 		const emu = limbo.findEmu(this.root, a.emu || '');
 		if (!emu)
 			throw new Error('no emulator built in ' + this.root + ' (emu/<host>/o.emu); build it, or set limbo.emu.path');
+		this.board = a.board || '';
+		if (this.board && !/^[A-Za-z0-9.:_*-]+![A-Za-z0-9.:_*\[\]-]+!\w+$/.test(this.board))
+			throw new Error('board: a dial string, as tcp!host!17020 (svc(8)\'s svc/debug serves one)');
+		return emu;
+	}
+
+	async do_launch(a, req) {
+		this.program = path.resolve(a.program);
+		const emu = this.setup(a, this.program);
+		this.stopOnEntry = !!a.stopOnEntry;
+		this.args = a.args || [];
+		const compiler = a.compiler || limbo.findCompiler(this.root, '');
 
 		// build, as the tree does
 		const plan = limbo.buildPlan(this.program, this.root, compiler);
@@ -128,19 +137,91 @@ class Session {
 		if (!this.dis)
 			throw new Error('cannot tell where ' + path.basename(this.program) + ' is installed (no PATH constant, no DISBIN)');
 
-		if (!fs.existsSync(path.join(this.root, 'dis', 'debugfs.dis')))
-			throw new Error('this tree has no debugfs(4) (dis/debugfs.dis): debugging needs an InferNode with it and emu -D; update the tree and build it');
+		await this.serve(a, emu);
+		this.startpath = this.dis;
+		if (this.board) {
+			// the module goes to the board, its symbols beside it, as debugfs finds them
+			const dis = path.join(this.root, this.dis);
+			const sbl = [dis.replace(/\.dis$/, '.sbl'), this.program.replace(/\.b$/, '.sbl')]
+				.filter((f) => fs.existsSync(f))
+				.sort((x, y) => fs.statSync(y).mtimeMs - fs.statSync(x).mtimeMs)[0];
+			const name = path.basename(this.dis, '.dis');
+			await this.c.writeFile(this.top + 'up', name + '.dis', fs.readFileSync(dis));
+			if (sbl)
+				await this.c.writeFile(this.top + 'up', name + '.sbl', fs.readFileSync(sbl));
+			this.startpath = '/mnt/debug/up/' + name + '.dis';
+			this.output('put ' + this.dis + ' on ' + this.board + ' as ' + this.startpath + '\n');
+		}
+		await this.session();
+		this.output('debugging ' + this.startpath + (this.board ? ' on ' + this.board : ' in ' + emu + ' -D -c0') + '\n');
+		this.respond(req);
+		this.event('initialized');
+		return false;
+	}
 
-		// an emu of the session's own, serving debugfs on the loopback
+	// Debug Progs already running on a board: by pid, or every one
+	// running a module (its name, as prog(3)'s status gives it: Httpd).
+	async do_attach(a, req) {
+		const emu = this.setup(a, a.program ? path.resolve(a.program) : null);
+		if (!this.board)
+			throw new Error('attach is to a board: set board, the dial string its svc/debug serves');
+		await this.serve(a, emu);
+		await this.session();
+		const want = [].concat(a.pid === undefined || a.pid === '' ? [] : a.pid).map((x) => parseInt(x, 10));
+		const pids = [];
+		for (const n of await this.c.readDir(this.top + 'prog')) {
+			const st = (await this.c.readFile(this.top + 'prog/' + n + '/status').catch(() => '')).trim().split(/\s+/);
+			const pid = parseInt(st[0], 10);
+			const mod = (st[6] || '').replace(/\[.*$/, '');
+			if (want.length ? want.includes(pid) : (a.module && mod === a.module))
+				pids.push(pid);
+		}
+		if (pids.length === 0)
+			throw new Error('nothing to attach to on ' + this.board + ': ' + (want.length ? 'no Prog ' + want.join(', ') : a.module ? 'no Prog runs ' + a.module : 'name a pid or a module'));
+		for (const pid of pids)
+			await this.ctlw('attach ' + pid);
+		this.attached = pids;
+		this.output('attached to ' + pids.join(', ') + ' on ' + this.board + '\n');
+		this.respond(req);
+		this.event('initialized');
+		return false;
+	}
+
+	// An emu of the session's own, serving debugfs on the loopback under a
+	// random name: a debugfs of its own (-D -c0), or, for a board, the
+	// board's svc/debug mounted in it with listen's keys (or -A) and passed
+	// on, in a memfs directory that can be walked through and not listed.
+	async serve(a, emu) {
 		const secret = crypto.randomBytes(16).toString('hex');
 		const port = await freePort();
-		const script = "bind -a '#I' /net; debugfs -s " + secret +
-			"; listen -A 'tcp!127.0.0.1!" + port + "' {export /mnt/debug}";
-		const eargs = ['-D', '-c0'].concat(limbo.debugEmuArgs(a.emuArgs), ['-r' + this.root, '/dis/sh.dis', '-c', script]);
+		const listen = "listen -A 'tcp!127.0.0.1!" + port + "' {export /mnt/debug}";
+		let script, eargs;
+		if (this.board) {
+			const auth = a.boardAuth === false ? '-A ' : a.key ? '-k ' + quote(a.key) + ' ' : '';
+			script = "load std; bind -a '#I' /net; memfs /mnt/debug; mkdir /mnt/debug/" + secret +
+				'; chmod 111 /mnt/debug; if {mount ' + auth + quote(this.board) + ' /mnt/debug/' + secret +
+				'} {' + listen + "} {echo cannot mount the debugger of the board >[1=2]; exit}";
+			eargs = limbo.debugEmuArgs(a.emuArgs).concat(['-r' + this.root, '/dis/sh.dis', '-c', script]);
+			this.top = secret + '/';
+			this.base = secret + '/debug/';
+		} else {
+			if (!fs.existsSync(path.join(this.root, 'dis', 'debugfs.dis')))
+				throw new Error('this tree has no debugfs(4) (dis/debugfs.dis): debugging needs an InferNode with it and emu -D; update the tree and build it');
+			script = "bind -a '#I' /net; debugfs -s " + secret + '; ' + listen;
+			eargs = ['-D', '-c0'].concat(limbo.debugEmuArgs(a.emuArgs), ['-r' + this.root, '/dis/sh.dis', '-c', script]);
+			this.top = secret + '/';
+			this.base = secret + '/';
+		}
+		let said = '';
 		this.emu = cp.spawn(emu, eargs, { cwd: this.root, env: Object.assign({}, process.env, { ROOT: this.root }), stdio: ['pipe', 'pipe', 'pipe'] });
-		this.emu.stdout.on('data', (d) => this.output(String(d), 'stdout'));
+		// emu's console is its stdout, where Inferno's errors go too
+		this.emu.stdout.on('data', (d) => {
+			said += String(d);
+			this.output(String(d), 'stdout');
+		});
 		this.emu.stderr.on('data', (d) => {
-			const t = String(d).replace(/^fs: fsqid: top-bit dev: .*\n/m, '');
+			const t = String(d).replace(/^(fs: fsqid: top-bit dev: |sdl3_preinit: ).*\n/mg, '');
+			said += t;
 			if (t)
 				this.output(t, 'stderr');
 		});
@@ -157,25 +238,33 @@ class Session {
 				await sleep(100);
 			}
 		}
+		if (!c) {
+			// what emu said may still be on its way when it has exited
+			const emuproc = this.emu;
+			if (emuproc.stdout && !emuproc.stdout.readableEnded)
+				await new Promise((r) => { emuproc.stdout.once('end', r); setTimeout(r, 1000); });
+		}
 		if (!c)
-			throw new Error('emu did not serve debugfs on port ' + port);
+			throw new Error((this.board ? 'could not reach the debugger on ' + this.board : 'emu did not serve debugfs on port ' + port) +
+				(said.trim() ? ': ' + said.trim().split('\n').slice(-2).join('; ') : ''));
 		this.c = c;
 		await c.version();
 		await c.attach();
-		const clone = await c.walk(c.root, secret + '/clone');
+	}
+
+	// A debugfs session: its files, open.
+	async session() {
+		const c = this.c;
+		const clone = await c.walk(c.root, this.base + 'clone');
 		await c.open(clone, OREAD);
 		this.clone = clone;
 		const n = (await c.read(clone, 0, 32)).toString().trim();
-		const d = secret + '/' + n + '/';
+		const d = this.base + n + '/';
 		this.dir = d;
 		this.ctl = await this.openfile(d + 'ctl', ORDWR);
 		this.ev = await this.openfile(d + 'event', OREAD);
 		this.stk = await this.openfile(d + 'stack', ORDWR);
 		this.vars = await this.openfile(d + 'vars', ORDWR);
-		this.output('debugging ' + this.dis + ' in ' + emu + ' -D -c0\n');
-		this.respond(req);
-		this.event('initialized');
-		return false;
 	}
 
 	async openfile(p, mode) {
@@ -280,7 +369,12 @@ class Session {
 	}
 
 	async do_configurationDone() {
-		await this.ctlw(['start', this.dis].concat(this.args).map(quote).join(' '));
+		if (this.attached) {
+			this.main = this.attached[0];
+			for (const pid of this.attached)
+				this.event('thread', { reason: 'started', threadId: pid });
+		} else
+			await this.ctlw(['start', this.startpath].concat(this.args).map(quote).join(' '));
 		this.events();
 		return {};
 	}

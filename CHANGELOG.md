@@ -2,6 +2,7 @@
 
 ## 0.1.0
 
+- Debugging on a board: a launch with `board` builds here and debugs there; an `attach` takes Progs running there by pid or module. Through the board's `svc/debug`, mounted with your keys.
 - An example, `examples/spiro.b`: a spirograph that draws itself, to run, change and debug.
 - Debugging a file outside the tree: breakpoints and stack frames are named as the compiler names its source.
 - A debugging session's emu takes `limbo.emu.args` (a window size, pool sizes), or a launch entry's `emuArgs`, less `-c` and `-r`.
