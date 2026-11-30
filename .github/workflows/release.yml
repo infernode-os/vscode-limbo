@@ -2,18 +2,31 @@ name: Release
 
 # Actions > Release > Run workflow, with the version (0.1.2): the
 # version goes into package.json, is committed and tagged v<version> on
-# main, and ci.yml then builds InferNode, runs every test, packages the
-# tag and publishes it to the Visual Studio Marketplace and Open VSX.
-# CHANGELOG.md must already have a "## <version>" section: a release
-# says what it changes.
+# main, ci.yml builds InferNode, runs every test and packages the tag,
+# and this publishes that package to the Visual Studio Marketplace and
+# Open VSX. CHANGELOG.md must already have a "## <version>" section: a
+# release says what it changes.
+#
+# The Marketplace takes it by trusted publishing (OIDC), no token: the
+# publisher InferNode has a policy for infernode-os / vscode-limbo /
+# release.yml. Open VSX takes the OVSX_PAT secret.
+#
+# "check" (no version) releases nothing: it makes the Marketplace's
+# token exchange and checks OVSX_PAT, so a release is known to go
+# through before one is made.
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: The version to release, as 0.1.2
-        required: true
+        description: The version to release, as 0.1.2 (empty with check)
+        required: false
         type: string
+        default: ''
+      check:
+        description: Only check that publishing would be let in; release nothing
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -22,7 +35,50 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    if: inputs.check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VSCE: '@vscode/vsce@4.1.1'
+      OVSX: 'ovsx@1.4.0'
+      OVSX_PAT: ${{ secrets.OVSX_PAT }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: main
+    - name: The Marketplace exchanges this workflow's OIDC token
+      run: |
+        # vsce's own code for publish --oidc, called alone: it fetches the
+        # token and exchanges it, which is the whole of the authorization
+        d=$(mktemp -d)
+        npm install --silent --prefix "$d" "$VSCE"
+        PUB=$(node -p 'require("./package.json").publisher') D="$d" node -e '
+          const o = require(process.env.D + "/node_modules/@vscode/vsce/out/oidc.js");
+          o.getOIDCCredential(process.env.PUB).then(
+            c => console.log("exchanged: a Marketplace credential for " + process.env.PUB + " (" + c.length + " characters)"),
+            e => { console.log("::error::" + e.message); process.exit(1); });
+        '
+    - name: The claims the Marketplace was shown
+      if: always()
+      run: |
+        # which file the policy is matched against is not documented:
+        # these say what a release presents
+        curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=check" | node -e '
+          const t = JSON.parse(require("fs").readFileSync(0, "utf8")).value;
+          const c = JSON.parse(Buffer.from(t.split(".")[1], "base64url").toString());
+          for (const k of ["repository", "workflow_ref", "job_workflow_ref", "ref", "environment"]) console.log(k + ": " + (c[k] ?? "(none)"));'
+    - name: Open VSX takes OVSX_PAT
+      if: always()
+      run: |
+        [ -n "$OVSX_PAT" ] || { echo "::error::no OVSX_PAT secret"; exit 1; }
+        npx --yes "$OVSX" verify-pat "$(node -p 'require("./package.json").publisher')"
+
   tag:
+    if: ${{ !inputs.check }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -60,11 +116,39 @@ jobs:
         git push origin HEAD:main "$tag"
         echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
-  publish:
+  build:
     needs: tag
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml
     with:
       ref: ${{ needs.tag.outputs.tag }}
-    secrets: inherit
+
+  publish:
+    needs: [tag, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VSCE: '@vscode/vsce@4.1.1'
+      OVSX: 'ovsx@1.4.0'
+      OVSX_PAT: ${{ secrets.OVSX_PAT }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        ref: ${{ needs.tag.outputs.tag }}
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: limbo-vsix
+    - name: Publish to the Visual Studio Marketplace
+      run: npx --yes "$VSCE" publish --oidc --packagePath limbo.vsix
+    - name: Publish to Open VSX
+      run: |
+        [ -n "$OVSX_PAT" ] || { echo "::error::no OVSX_PAT secret: the release cannot go to Open VSX"; exit 1; }
+        # the namespace (package.json's publisher) is made once; after
+        # that ovsx says it exists, which is not a failure
+        ns=$(node -p 'require("./package.json").publisher')
+        npx --yes "$OVSX" create-namespace "$ns" -p "$OVSX_PAT" 2>&1 | tee ns.log || grep -qi 'already exists' ns.log || exit 1
+        npx --yes "$OVSX" publish limbo.vsix -p "$OVSX_PAT"

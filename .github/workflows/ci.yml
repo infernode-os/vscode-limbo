@@ -1,14 +1,8 @@
 name: CI
 
 # Tests the extension against InferNode's native limbo, built from the
-# commit pinned below, and packages a .vsix on every run. A tag
-# v<version> (matching package.json) also publishes it to the Visual
-# Studio Marketplace and to Open VSX (which VSCodium, Cursor, Gitpod and
-# other builds of VS Code read), each only when its token is set as a
-# repository secret:
-#   VSCE_PAT  Azure DevOps personal access token, Marketplace > Manage
-#   OVSX_PAT  open-vsx.org access token
-# The publisher in package.json ("InferNode") must exist on both.
+# commit pinned below, and packages a .vsix on every run. It publishes
+# nothing: release.yml does, with the .vsix this makes.
 
 on:
   push:
@@ -16,7 +10,7 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
-  # release.yml calls this to test, package and publish the tag it made
+  # release.yml calls this to test and package the tag it made
   # (a tag pushed by a workflow starts no workflow of its own)
   workflow_call:
     inputs:
@@ -44,10 +38,8 @@ jobs:
       INFERNODE_REF: ${{ inputs.infernode || 'a2e89d99942c76f93079479eb5cdb54bc8746f0c' }}
       VSCE: '@vscode/vsce@4.1.1'
       OVSX: 'ovsx@1.4.0'
-      VSCE_PAT: ${{ secrets.VSCE_PAT }}
       # a release: a version tag pushed, or release.yml's call with its tag
       RELEASE_TAG: ${{ inputs.ref || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
-      OVSX_PAT: ${{ secrets.OVSX_PAT }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
@@ -97,25 +89,3 @@ jobs:
       with:
         name: limbo-vsix
         path: ext/limbo.vsix
-
-    - name: A release has somewhere to go
-      if: env.RELEASE_TAG != ''
-      run: |
-        # a release with a token missing would be skipped there in silence
-        [ -n "$VSCE_PAT" ] || { echo "::error::no VSCE_PAT secret: $RELEASE_TAG cannot go to the Visual Studio Marketplace"; exit 1; }
-        [ -n "$OVSX_PAT" ] || { echo "::error::no OVSX_PAT secret: $RELEASE_TAG cannot go to Open VSX"; exit 1; }
-
-    - name: Publish to the Visual Studio Marketplace
-      if: env.RELEASE_TAG != '' && env.VSCE_PAT != ''
-      working-directory: ext
-      run: npx --yes "$VSCE" publish --packagePath limbo.vsix
-
-    - name: Publish to Open VSX
-      if: env.RELEASE_TAG != '' && env.OVSX_PAT != ''
-      working-directory: ext
-      run: |
-        # the namespace (package.json's publisher) is made once; after
-        # that ovsx says it exists, which is not a failure
-        ns=$(node -p 'require("./package.json").publisher')
-        npx --yes "$OVSX" create-namespace "$ns" 2>&1 | tee ns.log || grep -qi 'already exists' ns.log || exit 1
-        npx --yes "$OVSX" publish limbo.vsix

@@ -45,9 +45,11 @@ repository's history starts there.
 - Release: write the version's `## <version>` section in CHANGELOG.md
   and merge it; then Actions > Release > Run workflow with the version.
   It sets package.json's version, commits and tags `v<version>` on main,
-  and calls ci.yml on the tag, which tests, packages and publishes to the
-  Visual Studio Marketplace (`VSCE_PAT`) and Open VSX (`OVSX_PAT`); a
-  release with either secret missing fails rather than skip one. A tag
-  pushed by hand does the same. `canary.yml` tests against InferNode's
+  calls ci.yml on the tag, which tests and packages it, and publishes the
+  package itself: to the Visual Studio Marketplace by trusted publishing
+  (`vsce publish --oidc`; the Marketplace policy names `release.yml`, so
+  publishing stays in that file) and to Open VSX (`OVSX_PAT`). "check"
+  makes the Marketplace's token exchange and checks `OVSX_PAT`, releasing
+  nothing. A tag pushed by hand is tested and packaged, not published. `canary.yml` tests against InferNode's
   master nightly and keeps an issue labelled `canary` open while that
   fails.
