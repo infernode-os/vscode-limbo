@@ -41,7 +41,7 @@ jobs:
       # infernode-os/infernode with debugfs(4) and emu -D (#1319). Move it
       # when Limbo's lexer changes and the grammar follows, or debugfs
       # does and the debugger follows.
-      INFERNODE_REF: ${{ inputs.infernode || 'd66ec50207ea3c291b8be5229c926773fe2663e4' }}
+      INFERNODE_REF: ${{ inputs.infernode || 'a2e89d99942c76f93079479eb5cdb54bc8746f0c' }}
       VSCE: '@vscode/vsce@4.1.1'
       OVSX: 'ovsx@1.4.0'
       VSCE_PAT: ${{ secrets.VSCE_PAT }}
